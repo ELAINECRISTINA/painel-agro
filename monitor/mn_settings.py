@@ -18,14 +18,6 @@ FEEDS = [
         "fonte": "InfoMoney",
     },
     {
-        "url": "https://www.noticiasagricolas.com.br/rss/noticias.xml",
-        "fonte": "Notícias Agrícolas",
-    },
-    {
-        "url": "https://www.canaliagro.com.br/feed/",
-        "fonte": "Canal iAgro",
-    },
-    {
         "url": "https://www.canalrural.com.br/feed/",
         "fonte": "Canal Rural",
     },

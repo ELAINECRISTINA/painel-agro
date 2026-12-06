@@ -11,13 +11,13 @@ from monitor.mn_collector_comex import URL_COMEX
 from monitor.mn_settings import CACHE_TTL_COMEX, COMEX_ANO_INICIO, CONEXAO_S, DIESEL_ANO_INICIO, NCM_COSTAIS
 
 URL_ANP = (
-    "https://www.gov.br/anp/pt-br/assuntos/precos-e-defesa-da-concorrencia/precos/"
+    "https://www.gov.br/anp/pt-br/assuntos/precos-e-defesa-da-concorrencia/arquivos-precos/"
     "precos-revenda-e-de-distribuicao-combustiveis/shlp/semanal/"
 )
 ARQUIVO_BRASIL = "semanal-brasil-desde-2013.xlsx"
 ARQUIVO_ESTADOS = "semanal-estados-desde-2013.xlsx"
 PORTAL_ANP = (
-    "https://www.gov.br/anp/pt-br/assuntos/precos-e-defesa-da-concorrencia/precos/"
+    "https://www.gov.br/anp/pt-br/assuntos/precos-e-defesa-da-concorrencia/arquivos-precos/"
     "levantamento-de-precos-de-combustiveis-ultimas-semanas-pesquisadas"
 )
 CACHE_TTL_DIESEL = 43200  # a ANP publica uma vez por semana

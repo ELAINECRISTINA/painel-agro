@@ -363,7 +363,7 @@ def coletar_embrapa() -> pd.DataFrame:
         return pd.DataFrame()
 
     registros = []
-    cards = soup.select("div.conteudo:has(a[href*='/noticia/'])")
+    cards = [card for card in soup.select("div.conteudo") if card.select_one("a[href*='/noticia/']")]
     if not cards:
         st.warning("Embrapa — nenhum card de notícia encontrado na página.")
 
@@ -395,7 +395,8 @@ def coletar_mapa() -> pd.DataFrame:
         return pd.DataFrame()
 
     registros = []
-    cards = soup.select("div.conteudo:has(h2 a[href])")
+    # soupsieve 4 não aceita seletores compostos dentro de :has(); filtramos em Python.
+    cards = [card for card in soup.select("div.conteudo") if card.select_one("h2 a[href]")]
     if not cards:
         st.warning("MAPA — nenhum card de notícia encontrado na página.")
 
