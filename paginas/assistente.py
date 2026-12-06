@@ -71,8 +71,10 @@ if pergunta:
                     texto, nomes = responder(pergunta, historico, chave)
                     consultas = list(dict.fromkeys(ROTULOS.get(n, n) for n in nomes))
                 except Exception as erro:  # noqa: BLE001
-                    texto = f"Não consegui responder agora ({erro}). Tente novamente em instantes."
+                    texto = ("O serviço de IA do Google não respondeu agora (a cota gratuita às vezes fica "
+                             "sobrecarregada). Tente de novo em alguns instantes.")
                     consultas = []
+                    st.caption(f"Detalhe técnico: {erro}")
         st.markdown(texto)
         if consultas:
             st.caption("Consultei: " + " · ".join(consultas))
