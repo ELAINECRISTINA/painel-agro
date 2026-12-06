@@ -16,6 +16,9 @@ pagina = st.navigation({
     "Safra e macroeconomia": [
         st.Page("paginas/agro.py", title="Visão do agro", icon=":material/agriculture:", default=True),
     ],
+    "Assistente": [
+        st.Page("paginas/assistente.py", title="Pergunte ao painel", icon=":material/forum:"),
+    ],
     "Monitor de mercado": [
         st.Page("paginas/noticias.py", title="Notícias do agro", icon=":material/newspaper:"),
         st.Page("paginas/america_latina.py", title="América Latina", icon=":material/public:"),
