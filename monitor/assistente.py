@@ -21,7 +21,7 @@ FUSO = ZoneInfo("America/Sao_Paulo")
 URL_GEMINI = "https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent"
 # Tentados em ordem; o primeiro que a conta aceitar é usado. Pode ser trocado em
 # Settings → Secrets com GEMINI_MODEL = "nome-do-modelo".
-MODELOS_PADRAO = ["gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash"]
+MODELOS_PADRAO = ["gemini-3.1-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-flash"]
 MAX_ETAPAS = 6                 # chamadas de ferramenta por pergunta
 LIMITE_POR_SESSAO = 15         # perguntas por visitante
 LIMITE_POR_MINUTO = 10         # todas as sessões somadas (cota gratuita do Gemini)
@@ -372,22 +372,39 @@ def _modelos() -> list[str]:
     return [escolhido] if escolhido else MODELOS_PADRAO
 
 
+def _raciocinio(modelo: str) -> dict:
+    """Raciocínio mínimo: as perguntas são simples e a resposta fica bem mais rápida."""
+    if modelo.startswith("gemini-2"):
+        return {"thinkingConfig": {"thinkingBudget": 0}}
+    return {"thinkingConfig": {"thinkingLevel": "low"}}
+
+
 def _chamar_gemini(corpo: dict, chave: str) -> dict:
-    ultimo_erro = None
-    for modelo in [st.session_state.get("modelo_ok")] + _modelos():
-        if not modelo:
-            continue
-        resposta = requests.post(URL_GEMINI.format(modelo=modelo), json=corpo,
-                                 headers={"x-goog-api-key": chave}, timeout=(6, 60))
-        if resposta.status_code == 404:  # modelo indisponível para esta conta
-            ultimo_erro = f"modelo {modelo} indisponível"
-            continue
-        if resposta.status_code == 429:
-            raise RuntimeError("A cota gratuita do modelo foi atingida. Tente de novo em alguns minutos.")
-        resposta.raise_for_status()
-        st.session_state["modelo_ok"] = modelo
-        return resposta.json()
-    raise RuntimeError(ultimo_erro or "nenhum modelo disponível")
+    erros = []
+    candidatos = list(dict.fromkeys(m for m in [st.session_state.get("modelo_ok"), *_modelos()] if m))
+    for modelo in candidatos:
+        for extra in (_raciocinio(modelo), {}):
+            config = {**corpo.get("generationConfig", {}), **extra}
+            try:
+                resposta = requests.post(URL_GEMINI.format(modelo=modelo), json={**corpo, "generationConfig": config},
+                                         headers={"x-goog-api-key": chave}, timeout=(6, 30))
+            except requests.Timeout:
+                erros.append(f"{modelo}: sem resposta em 30 s")
+                break  # tenta o próximo modelo
+            if resposta.status_code == 400 and extra:
+                continue  # parâmetro de raciocínio não aceito: repete sem ele
+            if resposta.status_code in (404, 503):
+                erros.append(f"{modelo}: HTTP {resposta.status_code}")
+                break
+            if resposta.status_code == 429:
+                erros.append(f"{modelo}: cota atingida")
+                break
+            if not resposta.ok:
+                erros.append(f"{modelo}: HTTP {resposta.status_code} {resposta.text[:120]}")
+                break
+            st.session_state["modelo_ok"] = modelo
+            return resposta.json()
+    raise RuntimeError("; ".join(erros) or "nenhum modelo disponível")
 
 
 def responder(pergunta: str, historico: list[dict], chave: str,
