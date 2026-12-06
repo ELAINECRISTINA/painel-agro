@@ -30,10 +30,16 @@ from monitor.mn_settings import FEEDS  # noqa: E402
 
 
 def noticias() -> pd.DataFrame:
-    partes = [coletar_noticias(FEEDS)] + [
-        f() for f in (coletar_agrolink, coletar_embrapa, coletar_mapa, coletar_revista_cultivar)
-    ]
-    partes = [p for p in partes if not p.empty]
+    partes = []
+    for coletor in (lambda: coletar_noticias(FEEDS), coletar_agrolink, coletar_embrapa, coletar_mapa,
+                    coletar_revista_cultivar):
+        try:
+            parte = coletor()
+        except Exception as erro:
+            print(f"  aviso: uma fonte de notícias falhou ({erro})")
+            continue
+        if not parte.empty:
+            partes.append(parte)
     if not partes:
         return pd.DataFrame()
     return pd.concat(partes, ignore_index=True).sort_values("data", ascending=False)
