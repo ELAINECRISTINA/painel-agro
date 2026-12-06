@@ -17,42 +17,19 @@ from monitor.estilo import (
     SENTIMENTOS_ORDEM,
     TEXTO,
 )
-from monitor.mn_collector import (
-    coletar_agrolink,
-    coletar_embrapa,
-    coletar_mapa,
-    coletar_noticias,
-    coletar_revista_cultivar,
-)
+from monitor.mn_collector import coletar_todas_noticias
 from monitor.mn_sentiment import analisar_dataframe
 from monitor.mn_settings import (
     EMPRESA,
     FEEDS,
     MARCAS_MONITORADAS,
     TEMAS,
-    VERSAO_CLASSIFICADOR_RELEVANCIA,
     VERSAO_CLASSIFICADOR_SENTIMENTO,
 )
 from monitor.snapshot import carregar, rotulo_origem
 
 FONTES_SITES = ["Agrolink", "Embrapa", "MAPA", "Revista Cultivar"]
 LIMITE_LISTA = 150
-
-
-def coletar_tudo() -> pd.DataFrame:
-    """Feeds RSS + páginas públicas do setor, numa tabela só."""
-    partes = []
-    for coletor in (lambda: coletar_noticias(FEEDS, VERSAO_CLASSIFICADOR_RELEVANCIA),
-                    coletar_agrolink, coletar_embrapa, coletar_mapa, coletar_revista_cultivar):
-        try:
-            parte = coletor()
-        except Exception:  # uma fonte com layout novo não derruba as outras
-            continue
-        if not parte.empty:
-            partes.append(parte)
-    if not partes:
-        return pd.DataFrame()
-    return pd.concat(partes, ignore_index=True).sort_values("data", ascending=False)
 
 
 def faixa_de_hoje(df: pd.DataFrame) -> None:
@@ -114,7 +91,7 @@ with st.sidebar:
 # ── Coleta ────────────────────────────────────────────────────────────────────
 
 with st.spinner("Buscando notícias..."):
-    df, origem = carregar("noticias", coletar_tudo)
+    df, origem = carregar("noticias", coletar_todas_noticias)
 rotulo_origem(origem)
 
 if df.empty:
