@@ -476,3 +476,20 @@ def coletar_revista_cultivar() -> pd.DataFrame:
             break
 
     return pd.DataFrame(registros)
+
+def coletar_todas_noticias(feeds: list | None = None) -> pd.DataFrame:
+    """Feeds RSS + páginas públicas do setor numa tabela só; uma fonte com erro não derruba as outras."""
+    from monitor.mn_settings import FEEDS
+
+    partes = []
+    for coletor in (lambda: coletar_noticias(feeds or FEEDS, VERSAO_CLASSIFICADOR_RELEVANCIA),
+                    coletar_agrolink, coletar_embrapa, coletar_mapa, coletar_revista_cultivar):
+        try:
+            parte = coletor()
+        except Exception:  # layout novo de um site não interrompe a coleta
+            continue
+        if not parte.empty:
+            partes.append(parte)
+    if not partes:
+        return pd.DataFrame()
+    return pd.concat(partes, ignore_index=True).sort_values("data", ascending=False)
