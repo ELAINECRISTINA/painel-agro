@@ -21,7 +21,7 @@ FUSO = ZoneInfo("America/Sao_Paulo")
 URL_GEMINI = "https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent"
 # Tentados em ordem; o primeiro que a conta aceitar é usado. Pode ser trocado em
 # Settings → Secrets com GEMINI_MODEL = "nome-do-modelo".
-MODELOS_PADRAO = ["gemini-3.1-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-flash"]
+MODELOS_PADRAO = ["gemini-3.1-flash-lite", "gemini-3.5-flash"]
 MAX_ETAPAS = 6                 # chamadas de ferramenta por pergunta
 LIMITE_POR_SESSAO = 15         # perguntas por visitante
 LIMITE_POR_MINUTO = 10         # todas as sessões somadas (cota gratuita do Gemini)
@@ -383,7 +383,10 @@ def _chamar_gemini(corpo: dict, chave: str) -> dict:
     erros = []
     candidatos = list(dict.fromkeys(m for m in [st.session_state.get("modelo_ok"), *_modelos()] if m))
     for modelo in candidatos:
-        for extra in (_raciocinio(modelo), {}):
+        tentativas = [_raciocinio(modelo), {}]
+        ocupado = 0
+        while tentativas:
+            extra = tentativas[0]
             config = {**corpo.get("generationConfig", {}), **extra}
             try:
                 resposta = requests.post(URL_GEMINI.format(modelo=modelo), json={**corpo, "generationConfig": config},
@@ -392,7 +395,12 @@ def _chamar_gemini(corpo: dict, chave: str) -> dict:
                 erros.append(f"{modelo}: sem resposta em 30 s")
                 break  # tenta o próximo modelo
             if resposta.status_code == 400 and extra:
-                continue  # parâmetro de raciocínio não aceito: repete sem ele
+                tentativas.pop(0)  # parâmetro de raciocínio não aceito: repete sem ele
+                continue
+            if resposta.status_code == 503 and ocupado < 2:
+                ocupado += 1  # modelo sobrecarregado: espera e tenta de novo
+                time.sleep(2 * ocupado)
+                continue
             if resposta.status_code in (404, 503):
                 erros.append(f"{modelo}: HTTP {resposta.status_code}")
                 break
