@@ -59,6 +59,9 @@ def carregar(nome: str, coletor: Callable, *args, **kwargs) -> tuple[Any, str]:
         avisos.empty()
         return resultado, f"ao vivo · {datetime.now(FUSO):%d/%m/%Y %H:%M}"
 
+    # Falha não fica no cache: a próxima visita tenta a fonte de novo.
+    if hasattr(coletor, "clear"):
+        coletor.clear()
     salvo = ler(nome)
     if salvo is None:
         return resultado, "indisponível"
