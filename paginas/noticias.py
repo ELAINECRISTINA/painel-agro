@@ -41,10 +41,15 @@ LIMITE_LISTA = 150
 
 def coletar_tudo() -> pd.DataFrame:
     """Feeds RSS + páginas públicas do setor, numa tabela só."""
-    partes = [coletar_noticias(FEEDS, VERSAO_CLASSIFICADOR_RELEVANCIA)] + [
-        coletor() for coletor in (coletar_agrolink, coletar_embrapa, coletar_mapa, coletar_revista_cultivar)
-    ]
-    partes = [p for p in partes if not p.empty]
+    partes = []
+    for coletor in (lambda: coletar_noticias(FEEDS, VERSAO_CLASSIFICADOR_RELEVANCIA),
+                    coletar_agrolink, coletar_embrapa, coletar_mapa, coletar_revista_cultivar):
+        try:
+            parte = coletor()
+        except Exception:  # uma fonte com layout novo não derruba as outras
+            continue
+        if not parte.empty:
+            partes.append(parte)
     if not partes:
         return pd.DataFrame()
     return pd.concat(partes, ignore_index=True).sort_values("data", ascending=False)
