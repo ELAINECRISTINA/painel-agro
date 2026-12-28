@@ -17,7 +17,7 @@ from monitor import snapshot  # noqa: E402
 from monitor.mn_collector import coletar_todas_noticias  # noqa: E402
 from monitor.mn_collector_ceagesp import coletar_precos_ceagesp  # noqa: E402
 from monitor.mn_collector_comex import coletar_comex  # noqa: E402
-from monitor.mn_collector_comtrade import coletar_comtrade  # noqa: E402
+from monitor.mn_collector_comtrade import coletar_comtrade, salvar_base  # noqa: E402
 from monitor.mn_collector_dolar import coletar_cotacao_dolar  # noqa: E402
 from monitor.mn_collector_frete import coletar_diesel, coletar_frete_importacao  # noqa: E402
 from monitor.mn_collector_latam import coletar_noticias_latam  # noqa: E402
@@ -27,7 +27,7 @@ COLETAS = {
     "noticias": coletar_todas_noticias,
     "latam": coletar_noticias_latam,
     "comex": coletar_comex,
-    "comtrade": coletar_comtrade,
+    "comtrade": lambda: coletar_comtrade(usar_base=False),
     "frete": coletar_frete_importacao,
     "diesel": coletar_diesel,
     "ceagesp": coletar_precos_ceagesp,
@@ -46,6 +46,8 @@ def main() -> None:
             print(f"✗ {nome}: sem dados (snapshot anterior mantido)")
             continue
         print(f"✓ {nome}: {snapshot.salvar(nome, resultado).relative_to(RAIZ)}")
+        if nome == "comtrade" and not resultado[2]:  # base anual só com todas as consultas certas
+            print(f"✓ comtrade: {salvar_base(resultado[0]).relative_to(RAIZ)}")
 
 
 if __name__ == "__main__":
