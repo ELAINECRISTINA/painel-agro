@@ -11,6 +11,7 @@ import streamlit as st
 from monitor.mn_settings import (
     CACHE_TTL_COMTRADE,
     COMTRADE_ANO_INICIO,
+    COMTRADE_ORIGENS,
     COMTRADE_PAISES,
     CONEXAO_S,
     SH6_MAQUINAS,
@@ -23,8 +24,6 @@ PORTAL_COMTRADE = "https://comtradeplus.un.org/"
 
 CODIGO_MUNDO, CODIGO_BRASIL, CODIGO_CHINA = 0, 76, 156
 MAX_LINHAS_PUBLICA = 500
-# A consulta pública devolve até 500 linhas: os países vão em grupos pequenos.
-PAISES_POR_CONSULTA_PUBLICA = 6
 
 COLUNAS = ["ano", "pais", "parceiro_codigo", "parceiro", "valor_usd", "kg"]
 
@@ -99,6 +98,8 @@ def coletar_comtrade(
     anos = [str(a) for a in range(ano_inicio, date.today().year)]
     codigos = {codigo: nome for nome, codigo in COMTRADE_PAISES.items()}
     base = {
+        "reporterCode": ",".join(str(c) for c in codigos),
+        "partnerCode": ",".join(str(c) for c in COMTRADE_ORIGENS),
         "cmdCode": ",".join(hs),
         # Soma os códigos de produto: uma linha por país, origem e ano.
         "aggregateBy": "cmdCode",
@@ -112,28 +113,23 @@ def coletar_comtrade(
     if chave:
         url, cabecalhos, modo = URL_COM_CHAVE, {"Ocp-Apim-Subscription-Key": chave}, "com chave"
         lotes = [anos[i:i + 12] for i in range(0, len(anos), 12)]  # até 12 anos por consulta
-        grupos = [list(codigos)]
     else:
         url, cabecalhos, modo = URL_PUBLICA, {}, "pública (sem chave)"
         lotes = [[ano] for ano in anos]  # a consulta pública aceita um ano por vez
-        lista = list(codigos)
-        grupos = [lista[i:i + PAISES_POR_CONSULTA_PUBLICA] for i in range(0, len(lista), PAISES_POR_CONSULTA_PUBLICA)]
 
     linhas, avisos = [], []
     for lote in lotes:
-        for grupo in grupos:
-            parametros = {**base, "period": ",".join(lote), "reporterCode": ",".join(str(c) for c in grupo)}
-            try:
-                dados = _get(url, parametros, cabecalhos)
-            except (requests.RequestException, ValueError) as erro:
-                avisos.append(f"{', '.join(lote)}: {erro}")
-                continue
-            registros = dados.get("data") or []
-            if not chave and len(registros) >= MAX_LINHAS_PUBLICA:
-                avisos.append(f"{lote[0]}: resultado cortado no limite de {MAX_LINHAS_PUBLICA} linhas da consulta pública.")
-            linhas.extend(registros)
-            if not chave:
-                time.sleep(1)  # respeita a frequência da consulta pública
+        try:
+            dados = _get(url, {**base, "period": ",".join(lote)}, cabecalhos)
+        except (requests.RequestException, ValueError) as erro:
+            avisos.append(f"{', '.join(lote)}: {erro}")
+            continue
+        registros = dados.get("data") or []
+        if not chave and len(registros) >= MAX_LINHAS_PUBLICA:
+            avisos.append(f"{lote[0]}: resultado cortado no limite de {MAX_LINHAS_PUBLICA} linhas da consulta pública.")
+        linhas.extend(registros)
+        if not chave:
+            time.sleep(1)  # respeita a frequência da consulta pública
 
     if not linhas:
         return pd.DataFrame(columns=COLUNAS), modo, avisos
@@ -218,11 +214,18 @@ def serie_pais(df: pd.DataFrame, pais: str) -> pd.DataFrame:
 
 
 def origens_pais(df: pd.DataFrame, pais: str, ano: int) -> pd.DataFrame:
-    """Todas as origens de um país em um ano, com a participação de cada uma."""
+    """Principais origens de um país em um ano (o resto em "Demais origens"), com a participação."""
     grupo = df[(df["pais"] == pais) & (df["ano"] == ano)]
     total = _total(grupo)
     origens = grupo[grupo["parceiro_codigo"] != CODIGO_MUNDO].copy()
     if origens.empty or not total:
         return pd.DataFrame()
+    origens = origens.sort_values("valor_usd", ascending=False)
+    demais = total - origens["valor_usd"].sum()
+    if demais > 0.005 * total:
+        origens = pd.concat([origens, pd.DataFrame([{
+            "ano": ano, "pais": pais, "parceiro_codigo": -1, "parceiro": "Demais origens",
+            "valor_usd": demais, "kg": None,
+        }])], ignore_index=True)
     origens["participacao"] = origens["valor_usd"] / total * 100
-    return origens.sort_values("valor_usd", ascending=False).reset_index(drop=True)
+    return origens.reset_index(drop=True)

@@ -318,6 +318,13 @@ COMTRADE_PAISES = {
     "El Salvador": 222, "Guatemala": 320, "Honduras": 340, "México": 484,
     "Nicarágua": 558, "Panamá": 591, "Paraguai": 600, "Peru": 604, "Uruguai": 858,
 }
+# Origens detalhadas (código M49; 0 = Mundo). Cobrem cerca de 90% do valor importado;
+# o restante aparece como "Demais origens". Limitar as origens mantém uma consulta por ano
+# dentro das 500 linhas da consulta pública.
+COMTRADE_ORIGENS = [
+    0, 76, 156, 842, 276, 380, 356, 32, 392, 484, 251, 528, 724,
+    792, 410, 124, 40, 203, 616, 152, 858, 600, 826, 752, 56,
+]
 
 # ── Resumo executivo (regras dos alertas) ─────────────────────────────────────
 # Destinos: só entram nos alertas os que somaram ao menos este valor em uma das janelas.
