@@ -1,4 +1,4 @@
-"""Resumo executivo: pulverizadores costais no comércio exterior e nos mercados da LATAM."""
+"""Resumo executivo: máquinas agrícolas no comércio exterior e nos mercados da LATAM."""
 
 import altair as alt
 import pandas as pd
@@ -47,7 +47,7 @@ def mes_ano(data: pd.Timestamp) -> str:
 # ── Dados ─────────────────────────────────────────────────────────────────────
 
 st.title("Resumo Executivo")
-st.subheader("Pulverizadores costais — exportação, importação e mercados da América Latina")
+st.subheader("Máquinas agrícolas — exportação, importação e mercados da América Latina")
 
 with st.spinner("Consultando Comex Stat e UN Comtrade..."):
     (df_paises, df_uf), origem = carregar("comex", coletar_comex)
@@ -66,18 +66,18 @@ st.caption(
     f"{mes_ano(ultimo)}, comparados aos 12 meses anteriores. "
     + (f"**Mercados LATAM (UN Comtrade):** {ano_ct}, comparado a {ano_ct - ALERTA_ANOS_COMPARACAO_FATIA}. "
        if ano_ct else "")
-    + "NCM/HS 8424.41 — inclui costais e pulverizadores pequenos de mão."
+    + "Tratores agrícolas, preparo do solo e plantio, colheita e pulverização."
 )
 
 # ── Números principais ────────────────────────────────────────────────────────
 
-exp, exp_ant, imp = r["exp"], r["exp_ant"], r["imp_costal"]
+exp, exp_ant, imp = r["exp"], r["exp_ant"], r["importacao"]
 c1, c2, c3, c4 = st.columns(4)
 c1.metric("Exportação do Brasil — 12 meses", usd(exp["fob_usd"]),
           delta_pct(variacao(exp["fob_usd"], exp_ant["fob_usd"])))
-c2.metric("Preço médio exportado", br(f"US$ {exp['preco_medio']:,.2f}") if exp["preco_medio"] else "—",
-          delta_pct(variacao(exp["preco_medio"], exp_ant["preco_medio"])),
-          help="Valor FOB ÷ unidades de todos os exportadores brasileiros. Muda com o mix de produtos.")
+c2.metric("Importação do Brasil — 12 meses", usd(imp["fob_usd"]), delta_pct(imp["variacao"]),
+          delta_color="inverse",
+          help="Alta da importação = mais concorrência de máquinas estrangeiras no mercado interno.")
 if ano_ct and not fatias.empty:
     total = fatias["mercado_usd"].sum()
     fatia_br = fatias["valor_brasil"].sum() / total * 100
@@ -92,9 +92,11 @@ if ano_ct and not fatias.empty:
         if fatia_br_base is not None else None,
         help=f"Participação do Brasil nas importações somadas dos países (mercado de {usd(total)}).",
     )
-c4.metric("Importados com perfil de costal", br(f"{imp['unidades']:,.0f}") + " un.",
-          delta_pct(imp["variacao_unidades"]), delta_color="inverse",
-          help="Unidades que entraram no Brasil com ≥ 2 kg por unidade, em 12 meses.")
+categorias = r["categorias_exp"]
+if not categorias.empty:
+    lider = categorias.iloc[0]
+    c4.metric("Categoria mais exportada", lider["categoria"],
+              br(f"{lider['participacao']:.0f}% do valor exportado"), delta_color="off")
 
 # ── Alertas ───────────────────────────────────────────────────────────────────
 
@@ -207,26 +209,20 @@ with col_fatia:
 estados = r["estados"]
 if not estados.empty:
     st.markdown("#### Estados exportadores — últimos 12 meses")
-    st.caption(
-        "O preço e o peso por unidade mostram o tipo de produto de cada estado: valores altos "
-        "indicam motorizados/a bateria; perto de US$ 40–50 e 5 kg, costais manuais. "
-        "Uma queda no total do Brasil pode ser só mudança de mix."
-    )
+    st.caption("Estado de origem da máquina exportada e a categoria que mais pesa em cada um.")
     st.dataframe(
         pd.DataFrame({
             "Estado": estados["uf"],
             "Exportação 12 meses (US$ mil)": (estados["atual"] / 1e3).round(0),
             "Variação (%)": estados["variacao"].round(1),
             "Participação (%)": estados["participacao"].round(1),
-            "US$ por unidade": estados["preco_medio"].round(2),
-            "kg por unidade": estados["kg_unidade"].round(1),
+            "Principal categoria": estados["principal_categoria"],
         }).head(6),
         width="stretch", hide_index=True,
     )
 
 st.caption(
     f"Fontes: [Comex Stat — MDIC]({PORTAL_COMEX}) e [UN Comtrade]({PORTAL_COMTRADE}). "
-    "A exportação brasileira inclui todos os fabricantes. No Comtrade, preço médio "
-    "chinês abaixo de US$ 10/unidade indica sobretudo borrifadores pequenos, não costais. "
-    "Detalhes nas páginas Comércio Exterior e Mercados LATAM."
+    "A exportação brasileira inclui todos os fabricantes. "
+    "Detalhes nas páginas Exportação e importação e Mercados da América Latina."
 )

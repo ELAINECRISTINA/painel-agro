@@ -1,4 +1,4 @@
-"""Comércio exterior brasileiro de pulverizadores costais (NCM 8424.41.00)."""
+"""Comércio exterior brasileiro de máquinas agrícolas (Comex Stat)."""
 
 import altair as alt
 import pandas as pd
@@ -8,12 +8,13 @@ from monitor.mn_collector_comex import (
     PORTAL_COMEX,
     coletar_comex,
     janelas_12_meses,
+    resumo_por_categoria,
     resumo_por_pais,
     totais,
     variacao,
 )
-from monitor.mn_settings import NCM_COSTAIS, PESO_MIN_PERFIL_COSTAL_KG
-from monitor.estilo import AZUL, MAGENTA, NEUTRO, TEXTO
+from monitor.mn_settings import MAQUINAS_AGRICOLAS
+from monitor.estilo import AMBAR, AZUL, MAGENTA, MARINHO, NEUTRO, TEXTO
 from monitor.snapshot import carregar, rotulo_origem
 
 MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
@@ -27,6 +28,9 @@ AMERICA_LATINA = {
 }
 TOP_PAISES = 12
 TOP_RESUMO = 5
+TODAS = "Todas as máquinas"
+CATEGORIAS = list(MAQUINAS_AGRICOLAS)
+CORES_CATEGORIAS = dict(zip(CATEGORIAS, [AZUL, MAGENTA, AMBAR, MARINHO]))
 
 
 def usd(valor: float | None, casas: int = 1) -> str:
@@ -68,18 +72,72 @@ def metricas(df: pd.DataFrame, rotulo: str) -> None:
     t, t_ant = totais(atual), totais(anterior)
     c1, c2, c3, c4 = st.columns(4)
     c1.metric(f"{rotulo} — valor FOB", usd(t["fob_usd"]), delta(variacao(t["fob_usd"], t_ant["fob_usd"])))
-    c2.metric("Unidades", numero(t["unidades"]), delta(variacao(t["unidades"], t_ant["unidades"])))
-    c3.metric(
-        "Preço médio por unidade",
-        usd(t["preco_medio"]),
-        delta(variacao(t["preco_medio"], t_ant["preco_medio"])),
-        help="Valor FOB ÷ unidades. Reflete o mix de produtos, não só o preço.",
+    if CATEGORIA_UNICA:
+        c2.metric("Unidades", numero(t["unidades"]), delta(variacao(t["unidades"], t_ant["unidades"])))
+        c3.metric(
+            "Preço médio por unidade",
+            usd(t["preco_medio"]),
+            delta(variacao(t["preco_medio"], t_ant["preco_medio"])),
+            help="Valor FOB ÷ unidades. Reflete o mix de modelos, não só o preço.",
+        )
+    else:
+        categorias = resumo_por_categoria(atual, anterior)
+        if not categorias.empty:
+            lider = categorias.iloc[0]
+            c2.metric("Categoria de maior valor", lider["categoria"],
+                      help=f"{usd(lider['fob_usd'])} · {lider['participacao']:.0f}% do total".replace(".", ","))
+        c3.metric("Países", f"{atual.loc[atual['fob_usd'] > 0, 'pais'].nunique()}",
+                  help="Países com comércio nos últimos 12 meses.")
+    fatia_latam = atual.loc[atual["pais"].isin(AMERICA_LATINA), "fob_usd"].sum() / t["fob_usd"] * 100 \
+        if t["fob_usd"] else None
+    c4.metric("América Latina", f"{fatia_latam:.0f}%" if fatia_latam is not None else "—",
+              help="Participação dos países da América Latina no valor dos últimos 12 meses.")
+
+
+def grafico_categorias(exportacao: pd.DataFrame, importacao: pd.DataFrame) -> None:
+    """Valor de 12 meses por categoria, exportação ao lado da importação."""
+    linhas = []
+    for fluxo, df in (("Exportação", exportacao), ("Importação", importacao)):
+        _, atual, anterior = janelas_12_meses(df, ULTIMO_MES)
+        resumo = resumo_por_categoria(atual, anterior)
+        if not resumo.empty:
+            linhas.append(resumo.assign(fluxo=fluxo))
+    if not linhas:
+        return
+    dados = pd.concat(linhas, ignore_index=True)
+    dados["Valor (US$ mi)"] = dados["fob_usd"] / 1e6
+    dados["rotulo"] = [f"{usd(v)} · {p:.0f}%" for v, p in zip(dados["fob_usd"], dados["participacao"])]
+    limite = dados["Valor (US$ mi)"].max() * 1.5
+    y = alt.Y("categoria:N", title=None, sort=CATEGORIAS, axis=alt.Axis(domain=False, ticks=False, labelLimit=180))
+    base = alt.Chart(dados).encode(y=y)
+    barras = base.mark_bar(size=20, cornerRadiusEnd=3).encode(
+        x=alt.X("Valor (US$ mi):Q", title=None, scale=alt.Scale(domain=[0, limite]),
+                axis=alt.Axis(grid=False, labels=False, ticks=False, domain=False)),
+        color=alt.Color("categoria:N", scale=alt.Scale(domain=CATEGORIAS, range=list(CORES_CATEGORIAS.values())),
+                        legend=None),
+        tooltip=[
+            alt.Tooltip("fluxo:N", title="Fluxo"),
+            alt.Tooltip("categoria:N", title="Categoria"),
+            alt.Tooltip("Valor (US$ mi):Q", format=",.2f"),
+            alt.Tooltip("participacao:Q", title="Participação (%)", format=".1f"),
+            alt.Tooltip("variacao:Q", title="Variação 12 meses (%)", format="+.1f"),
+            alt.Tooltip("unidades:Q", title="Unidades", format=",.0f"),
+        ],
     )
-    c4.metric("Peso médio por unidade", numero(t["kg_unidade"], " kg"),
-              help="Ajuda a separar costais (4 a 6 kg) de pulverizadores pequenos (< 1 kg).")
+    rotulos = base.mark_text(align="left", baseline="middle", dx=5, color=TEXTO, fontSize=11).encode(
+        x="Valor (US$ mi):Q", text="rotulo:N")
+    st.markdown("**Valor por categoria de máquina — últimos 12 meses**")
+    st.altair_chart(
+        (barras + rotulos).properties(height=36 * len(CATEGORIAS), width=320)
+        .facet(column=alt.Column("fluxo:N", title=None, header=alt.Header(labelFontSize=13, labelFontWeight="bold")))
+        .resolve_scale(x="independent"),
+    )
 
 
 def grafico_mensal(df: pd.DataFrame, titulo: str, cor: str) -> None:
+    if not CATEGORIA_UNICA:
+        grafico_mensal_categorias(df, titulo)
+        return
     mensal = (
         df.groupby("data")[["fob_usd", "kg", "unidades"]].sum()
         .reindex(pd.date_range(df["data"].min(), df["data"].max(), freq="MS"), fill_value=0)
@@ -125,6 +183,38 @@ def grafico_mensal(df: pd.DataFrame, titulo: str, cor: str) -> None:
     st.altair_chart(preco, width="stretch")
 
 
+def grafico_mensal_categorias(df: pd.DataFrame, titulo: str) -> None:
+    """Barras mensais empilhadas por categoria (sem preço médio, que misturaria produtos)."""
+    meses = pd.date_range(df["data"].min(), df["data"].max(), freq="MS")
+    mensal = (
+        df.groupby(["data", "categoria"])["fob_usd"].sum()
+        .unstack(fill_value=0).reindex(meses, fill_value=0).rename_axis("data")
+        .reset_index().melt(id_vars="data", var_name="categoria", value_name="fob_usd")
+    )
+    mensal["Mês"] = mensal["data"].map(mes_ano)
+    mensal["Valor (US$ mi)"] = mensal["fob_usd"] / 1e6
+    mensal["Ordem"] = mensal["categoria"].map(lambda c: CATEGORIAS.index(c) if c in CATEGORIAS else 99)
+    grafico = (
+        alt.Chart(mensal)
+        .mark_bar(stroke="#ffffff", strokeWidth=1)
+        .encode(
+            x=alt.X("data:T", title=None, axis=alt.Axis(format="%m/%Y", labelAngle=0, grid=False)),
+            y=alt.Y("Valor (US$ mi):Q", title="US$ milhões", stack="zero"),
+            color=alt.Color("categoria:N", title=None,
+                            scale=alt.Scale(domain=CATEGORIAS, range=list(CORES_CATEGORIAS.values())),
+                            legend=alt.Legend(orient="top", columns=2)),
+            order=alt.Order("Ordem:Q"),
+            tooltip=[
+                alt.Tooltip("Mês:N"),
+                alt.Tooltip("categoria:N", title="Categoria"),
+                alt.Tooltip("Valor (US$ mi):Q", format=",.2f"),
+            ],
+        )
+        .properties(height=320, title=f"{titulo} — valor mensal por categoria")
+    )
+    st.altair_chart(grafico, width="stretch")
+
+
 def ranking_paises(resumo: pd.DataFrame, titulo: str) -> None:
     top = resumo.head(TOP_PAISES).copy()
     top["Região"] = top["pais"].map(lambda p: "América Latina" if p in AMERICA_LATINA else "Outros países")
@@ -147,9 +237,6 @@ def ranking_paises(resumo: pd.DataFrame, titulo: str) -> None:
                 alt.Tooltip("pais:N", title="País"),
                 alt.Tooltip("Valor (US$ mi):Q", format=",.2f"),
                 alt.Tooltip("participacao:Q", title="Participação (%)", format=".1f"),
-                alt.Tooltip("unidades:Q", title="Unidades", format=",.0f"),
-                alt.Tooltip("preco_medio:Q", title="US$ por unidade", format=",.2f"),
-                alt.Tooltip("kg_unidade:Q", title="kg por unidade", format=".2f"),
                 alt.Tooltip("variacao:Q", title="Variação 12 meses (%)", format="+.1f"),
             ],
         )
@@ -190,7 +277,6 @@ def grafico_top(df: pd.DataFrame, campo: str, titulo: str, cor: str, n: int = TO
                 alt.Tooltip("nome:N", title="Nome"),
                 alt.Tooltip("Valor (US$ mi):Q", format=",.2f"),
                 alt.Tooltip("participacao:Q", title="Participação (%)", format=".1f"),
-                alt.Tooltip("unidades:Q", title="Unidades", format=",.0f"),
             ],
         )
     )
@@ -212,22 +298,21 @@ def tabela_paises(resumo: pd.DataFrame) -> None:
         "Valor 12 meses (US$ mil)": (resumo["fob_usd"] / 1e3).round(1),
         "Participação (%)": resumo["participacao"].round(1),
         "Variação vs 12 meses anteriores (%)": resumo["variacao"].replace([float("inf")], pd.NA).round(1),
-        "Unidades": resumo["unidades"].round(0),
-        "US$ por unidade": resumo["preco_medio"].round(2),
-        "kg por unidade": resumo["kg_unidade"].round(2),
     })
+    if CATEGORIA_UNICA:
+        tabela["Unidades"] = resumo["unidades"].round(0)
+        tabela["US$ por unidade"] = resumo["preco_medio"].round(2)
     st.dataframe(tabela, width="stretch", hide_index=True)
 
 
 # ── Página ────────────────────────────────────────────────────────────────────
 
 st.title("Comércio Exterior")
-st.subheader("Pulverizadores costais — exportações e importações do Brasil")
+st.subheader("Máquinas agrícolas — exportações e importações do Brasil")
 st.caption(
-    f"Dados oficiais do Comex Stat (MDIC) para o NCM {NCM_COSTAIS[:4]}.{NCM_COSTAIS[4:6]}."
-    f"{NCM_COSTAIS[6:]} — *pulverizadores portáteis para agricultura ou horticultura*. "
-    "O código reúne **costais** (manuais e motorizados) e **pulverizadores pequenos de mão**; "
-    "o peso médio por unidade ajuda a distinguir os dois. Valores em US$ FOB."
+    "Dados oficiais do Comex Stat (MDIC) para tratores agrícolas, máquinas de preparo do solo "
+    "e plantio, colheitadeiras e pulverizadores (posições 8701, 8432, 8433 e 8424 do NCM, "
+    "sem peças, cortadores de grama e tratores rodoviários). Valores em US$ FOB."
 )
 
 with st.spinner("Consultando o Comex Stat..."):
@@ -243,6 +328,22 @@ st.caption(
     f"Últimos 12 meses = {mes_ano(ultimo_mes - pd.DateOffset(months=11))} a "
     f"{mes_ano(ultimo_mes)} (último mês publicado), comparados aos 12 meses anteriores."
 )
+
+with st.expander("Códigos incluídos em cada categoria"):
+    st.markdown("\n".join(
+        f"- **{nome}:** " + ", ".join(f"{c[:4]}.{c[4:]}" for c in codigos)
+        for nome, codigos in MAQUINAS_AGRICOLAS.items()
+    ))
+
+categoria_sel = st.segmented_control(
+    "Categoria", [TODAS, *CATEGORIAS], default=TODAS,
+    help="Unidades e preço médio só aparecem com uma categoria escolhida: somar tratores e "
+         "pulverizadores na mesma conta não teria sentido.",
+) or TODAS
+CATEGORIA_UNICA = categoria_sel != TODAS
+if CATEGORIA_UNICA:
+    df_paises = df_paises[df_paises["categoria"] == categoria_sel]
+    df_uf = df_uf[df_uf["categoria"] == categoria_sel]
 
 exportacao = df_paises[df_paises["fluxo"] == "Exportação"]
 importacao = df_paises[df_paises["fluxo"] == "Importação"]
@@ -269,28 +370,22 @@ with aba_geral:
     with col_i:
         grafico_top(uf_imp, "uf", "Estados que mais importam", COR_SECUNDARIA)
         grafico_top(importacao, "pais", "Países de onde mais importamos", COR_SECUNDARIA)
-    st.caption(
-        "Importação = total do NCM, incluindo pulverizadores pequenos de mão. "
-        "Para ver só o perfil de costal, use a aba Importação."
-    )
+    if not CATEGORIA_UNICA:
+        st.divider()
+        grafico_categorias(exportacao, importacao)
 
 # ── Exportação ────────────────────────────────────────────────────────────────
 
 with aba_exp:
     st.markdown(
-        '<p class="section-note">Para onde o Brasil vende costais: tamanho e crescimento '
-        "de cada destino e preço praticado. Base para priorizar a expansão em países.</p>",
+        '<p class="section-note">Para onde o Brasil vende máquinas agrícolas: tamanho e '
+        "crescimento de cada destino. Base para priorizar a expansão em países.</p>",
         unsafe_allow_html=True,
     )
     metricas(exportacao, "Exportação")
 
     _, exp_atual, exp_ant = janelas_12_meses(exportacao, ULTIMO_MES)
     resumo_exp = resumo_por_pais(exp_atual, exp_ant)
-    fatia_latam = resumo_exp.loc[resumo_exp["pais"].isin(AMERICA_LATINA), "participacao"].sum()
-    st.caption(
-        f"América Latina = **{fatia_latam:.0f}%** do valor exportado nos últimos 12 meses, "
-        f"para {resumo_exp['pais'].nunique()} países de destino no total."
-    )
 
     col_rank, col_mensal = st.columns([1, 1.25], gap="large")
     with col_rank:
@@ -309,32 +404,13 @@ with aba_exp:
 
 with aba_imp:
     st.markdown(
-        '<p class="section-note">O que entra no Brasil, de onde e a que preço. '
+        '<p class="section-note">O que entra no Brasil e de onde. '
         "Mostra a pressão de importados sobre o mercado interno.</p>",
         unsafe_allow_html=True,
     )
-    apenas_costal = st.toggle(
-        f"Apenas fluxos com perfil de costal (≥ {PESO_MIN_PERFIL_COSTAL_KG:.0f} kg por unidade)",
-        value=True,
-        help="Considera cada combinação país × mês pelo peso médio por unidade. "
-             "Remove a maior parte dos borrifadores pequenos, que dominam o volume importado.",
-    )
     imp = importacao
-    if apenas_costal:
-        peso = imp["kg"] / imp["unidades"].where(imp["unidades"] > 0)
-        imp = imp[peso >= PESO_MIN_PERFIL_COSTAL_KG]
-        # A janela de 12 meses usa o último mês do total, para comparar o mesmo período.
-        inicio_12m = ultimo_mes - pd.DateOffset(months=11)
-        total_12m = importacao.loc[importacao["data"] >= inicio_12m, "fob_usd"].sum()
-        costal_12m = imp.loc[imp["data"] >= inicio_12m, "fob_usd"].sum()
-        if total_12m:
-            st.caption(
-                f"Perfil de costal = {costal_12m / total_12m * 100:.0f}% do valor importado "
-                f"nos últimos 12 meses ({usd(costal_12m)} de {usd(total_12m)})."
-            )
-
     if imp.empty:
-        st.info("Não há importações com esse perfil no período.")
+        st.info("Não há importações no período.")
     else:
         metricas(imp, "Importação")
         _, imp_atual, imp_ant = janelas_12_meses(imp, ULTIMO_MES)

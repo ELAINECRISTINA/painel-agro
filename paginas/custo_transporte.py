@@ -12,14 +12,13 @@ from monitor.mn_collector_frete import (
     indicadores_frete,
     variacao_semanas,
 )
-from monitor.mn_settings import NCM_COSTAIS, UFS_AGRO
+from monitor.mn_settings import UFS_AGRO
 from monitor.estilo import AZUL, NEUTRO, NEUTRO_ESCURO, TEXTO
 from monitor.snapshot import carregar, rotulo_origem
 
 COR_S10, COR_S500 = AZUL, NEUTRO_ESCURO
 COR_AGRO, COR_NEUTRA = AZUL, NEUTRO
 COR_FRETE = AZUL
-PESO_COSTAL_KG = 5.0
 TOP_ORIGENS = 8
 
 
@@ -44,11 +43,11 @@ def pct(valor, sufixo: str = "") -> str | None:
 
 
 st.title("Custo de Transporte")
-st.subheader("Diesel no Brasil e frete internacional das importações de pulverizadores")
+st.subheader("Diesel no Brasil e frete internacional das importações de máquinas agrícolas")
 st.caption(
     "O diesel responde por cerca de 35% a 45% do custo do frete rodoviário: ele antecipa o "
     "custo de distribuição no Brasil e a renda do produtor. O frete internacional mostra quanto "
-    "custa trazer pulverizadores do exterior — e, portanto, a competitividade dos importados."
+    "custa trazer máquinas agrícolas do exterior — e, portanto, a competitividade dos importados."
 )
 
 aba_diesel, aba_frete = st.tabs(["⛽ Diesel no Brasil", "🚢 Frete internacional"])
@@ -138,7 +137,8 @@ with aba_frete:
         anterior = frete[(frete["data"] >= ultimo - pd.DateOffset(months=23)) & (frete["data"] < inicio)]
         ind, ind_ant = indicadores_frete(atual), indicadores_frete(anterior)
         st.caption(
-            f"Importações do NCM {NCM_COSTAIS[:4]}.{NCM_COSTAIS[4:6]}.{NCM_COSTAIS[6:]} — frete "
+            "Importações de máquinas agrícolas (tratores, preparo do solo e plantio, colheita e "
+            "pulverização) — frete "
             f"internacional declarado até o porto/aeroporto brasileiro. Últimos 12 meses = "
             f"{inicio:%m/%Y} a {ultimo:%m/%Y}, comparados aos 12 meses anteriores."
         )
@@ -155,10 +155,19 @@ with aba_frete:
                   help="Quanto o frete acrescenta, em média, ao preço de origem do produto importado.")
         c3.metric("Frete por kg", dolares(ind["frete_kg"]),
                   pct(dif(ind["frete_kg"], ind_ant["frete_kg"]), " vs 12 meses anteriores"), delta_color="inverse")
-        c4.metric(f"Estimativa por costal de {PESO_COSTAL_KG:.0f} kg",
-                  dolares(ind["frete_kg"] * PESO_COSTAL_KG if ind["frete_kg"] else None),
-                  help="Frete por kg × peso típico de um costal. A média por unidade do NCM é menor porque "
-                       "a maior parte das unidades importadas são borrifadores pequenos.")
+        categorias = []
+        for categoria, grupo in atual.groupby("categoria"):
+            i = indicadores_frete(grupo)
+            categorias.append({"Categoria": categoria, "Valor FOB (US$ mil)": round(i["fob_usd"] / 1e3, 1),
+                               "Frete (US$ mil)": round(i["frete_usd"] / 1e3, 1),
+                               "Frete/FOB (%)": round(i["frete_pct_fob"], 1) if i["frete_pct_fob"] else None,
+                               "Frete US$/kg": round(i["frete_kg"], 2) if i["frete_kg"] else None})
+        por_categoria = pd.DataFrame(categorias)
+        if not por_categoria.empty and por_categoria["Frete/FOB (%)"].notna().any():
+            mais_cara = por_categoria.loc[por_categoria["Frete/FOB (%)"].idxmax()]
+            c4.metric("Frete mais pesado", mais_cara["Categoria"],
+                      br(f"{mais_cara['Frete/FOB (%)']:.1f}% do FOB"), delta_color="off",
+                      help="Categoria em que o frete mais encarece a máquina importada.")
 
         st.markdown("#### Frete ao longo do tempo")
         mensal = frete.groupby("data")[["fob_usd", "frete_usd", "kg"]].sum().sort_index()
@@ -183,6 +192,11 @@ with aba_frete:
         st.caption("O pico de 2021–2022 é a crise dos contêineres da pandemia; serve de referência "
                    "para o que acontece com o custo dos importados quando o frete marítimo dispara.")
 
+        if not por_categoria.empty:
+            st.markdown("#### Por categoria — últimos 12 meses")
+            st.dataframe(por_categoria.sort_values("Valor FOB (US$ mil)", ascending=False),
+                         width="stretch", hide_index=True)
+
         st.markdown("#### Por origem — últimos 12 meses")
         origens = []
         for pais, grupo in atual.groupby("pais"):
@@ -190,8 +204,7 @@ with aba_frete:
             origens.append({"País": pais, "Valor FOB (US$ mil)": round(i["fob_usd"] / 1e3, 1),
                             "Frete (US$ mil)": round(i["frete_usd"] / 1e3, 1),
                             "Frete/FOB (%)": round(i["frete_pct_fob"], 1) if i["frete_pct_fob"] else None,
-                            "Frete US$/kg": round(i["frete_kg"], 2) if i["frete_kg"] else None,
-                            "kg por unidade": round(i["kg_unidade"], 2) if i["kg_unidade"] else None})
+                            "Frete US$/kg": round(i["frete_kg"], 2) if i["frete_kg"] else None})
         tabela = pd.DataFrame(origens).sort_values("Valor FOB (US$ mil)", ascending=False).head(TOP_ORIGENS)
         st.dataframe(tabela, width="stretch", hide_index=True)
         st.caption(f"Fonte: [Comex Stat — MDIC]({PORTAL_COMEX}). Valores em US$; frete e seguro informados "

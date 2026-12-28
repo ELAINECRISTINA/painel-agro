@@ -1,4 +1,4 @@
-"""Tamanho dos mercados de costais na América Latina e participação do Brasil × China."""
+"""Tamanho dos mercados de máquinas agrícolas na América Latina e participação do Brasil × China."""
 
 import altair as alt
 import pandas as pd
@@ -6,17 +6,12 @@ import streamlit as st
 
 from monitor.mn_collector_comtrade import (
     PORTAL_COMTRADE,
-    aplicar_perfil_costal,
     coletar_comtrade,
     origens_pais,
     resumo_mercados,
     serie_pais,
 )
-from monitor.mn_settings import (
-    COMTRADE_PAISES,
-    PESO_MIN_PERFIL_COSTAL_KG,
-    VALOR_MIN_PERFIL_COSTAL_USD,
-)
+from monitor.mn_settings import COMTRADE_PAISES
 from monitor.estilo import AZUL, MAGENTA, NEUTRO, TEXTO
 from monitor.snapshot import carregar, rotulo_origem
 
@@ -72,12 +67,12 @@ def barras_origens(dados: pd.DataFrame, eixo: str, ordem: list, titulo: str, hor
 # ── Página ────────────────────────────────────────────────────────────────────
 
 st.title("Mercados da América Latina")
-st.subheader("Quanto cada país importa de pulverizadores costais — e de quem")
+st.subheader("Quanto cada país importa de máquinas agrícolas — e de quem")
 st.caption(
-    "Importações informadas por cada país ao UN Comtrade (código HS 8424.41, "
-    "*pulverizadores portáteis para agricultura ou horticultura* — o mesmo produto do "
-    "NCM 8424.41.00). Valores em US$, em geral CIF. Como a maioria dos países não fabrica "
-    "costais, as importações são uma boa medida do tamanho do mercado."
+    "Importações informadas por cada país ao UN Comtrade: tratores agrícolas, máquinas de "
+    "preparo do solo e plantio, colheitadeiras e pulverizadores (mesmos códigos da página "
+    "Exportação e importação, somados). Valores em US$, em geral CIF. Como poucos países da "
+    "região fabricam essas máquinas, as importações são uma boa medida do tamanho do mercado."
 )
 
 with st.spinner("Consultando o UN Comtrade (a primeira carga do dia pode levar até 1 minuto)..."):
@@ -97,24 +92,13 @@ anos = sorted(cobertura.index, reverse=True)
 ano_padrao = next(
     (a for a in anos if cobertura[a] >= COBERTURA_MINIMA * len(COMTRADE_PAISES)), anos[0]
 )
-col_ano, col_perfil = st.columns([1, 2.4])
+col_ano, _ = st.columns([1, 2.4])
 ano_sel = col_ano.selectbox(
     "Ano", anos, index=anos.index(ano_padrao),
     format_func=lambda a: f"{a} ({cobertura[a]} de {len(COMTRADE_PAISES)} países)",
     help="Os países publicam com atraso; o ano mais recente pode estar incompleto.",
 )
-apenas_costal = col_perfil.toggle(
-    "Apenas origens com perfil de costal",
-    value=False,
-    help=(
-        f"Considera só as origens com preço médio ≥ US$ {VALOR_MIN_PERFIL_COSTAL_USD:.0f} "
-        f"ou peso ≥ {PESO_MIN_PERFIL_COSTAL_KG:.0f} kg por unidade. Tira os borrifadores "
-        "pequenos, mas também pode tirar costais baratos de origens que misturam os dois "
-        "(ex.: China). Use como uma segunda leitura, não como número exato."
-    ),
-)
-
-base = aplicar_perfil_costal(df) if apenas_costal else df
+base = df
 resumo = resumo_mercados(base, ano_sel)
 if resumo.empty:
     st.info("Sem dados para o ano selecionado.")
@@ -169,8 +153,7 @@ st.altair_chart((grafico + rotulos).properties(height=28 * len(resumo) + 60), wi
 st.markdown("#### Oportunidades por país")
 st.caption(
     "**Mercado fora do Brasil** = o que o país importa de outras origens: espaço que "
-    "exportadores brasileiros ainda não ocupam. O preço médio do Brasil e da China mostra "
-    "se as origens competem no mesmo tipo de produto."
+    "exportadores brasileiros ainda não ocupam."
 )
 tabela = pd.DataFrame({
     "País": resumo["pais"],
@@ -180,9 +163,6 @@ tabela = pd.DataFrame({
     "Fatia China (%)": resumo["fatia_china"].round(1),
     "Mercado fora do Brasil (US$ mil)": resumo["nao_brasil_usd"].map(mil),
     "Principal origem": resumo["principal_origem"],
-    "US$/unidade — Brasil": resumo["preco_brasil"].round(2),
-    "US$/unidade — China": resumo["preco_china"].round(2),
-    "Unidades": resumo["unidades"].round(0),
 })
 st.dataframe(tabela, width="stretch", hide_index=True)
 
@@ -210,9 +190,6 @@ else:
             "Origem": origens["parceiro"],
             "Valor (US$ mil)": origens["valor_usd"].map(mil),
             "Participação (%)": origens["participacao"].round(1),
-            "Unidades": origens["unidades"].round(0),
-            "US$ por unidade": origens["preco_medio"].round(2),
-            "kg por unidade": origens["kg_unidade"].round(2),
         }),
         width="stretch",
         hide_index=True,
@@ -222,5 +199,5 @@ st.caption(
     f"Fonte: [UN Comtrade]({PORTAL_COMTRADE}) — acesso {modo}. Os números podem diferir "
     "das exportações brasileiras do Comex Stat (página Comércio Exterior): cada país registra "
     "as próprias importações, em geral pelo valor CIF e com diferenças de data e de "
-    "classificação. Vários países da América Central não informam a quantidade em unidades."
+    "classificação."
 )

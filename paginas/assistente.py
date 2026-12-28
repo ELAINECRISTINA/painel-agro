@@ -10,7 +10,7 @@ EXEMPLOS = [
     "Quais são os 5 estados que mais produzem milho?",
     "Como evoluíram o dólar e a Selic nos últimos 6 meses?",
     "Qual é a janela de pulverização para amanhã em Sorriso (MT)?",
-    "Para quais países o Brasil mais exportou pulverizadores portáteis nos últimos 12 meses?",
+    "Para quais países o Brasil mais exportou máquinas agrícolas nos últimos 12 meses?",
     "Quanto está o diesel S10 e quais estados têm o preço mais alto?",
 ]
 
