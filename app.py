@@ -22,7 +22,6 @@ pagina = st.navigation({
     "Monitor de mercado": [
         st.Page("paginas/noticias.py", title="Notícias do agro", icon=":material/newspaper:"),
         st.Page("paginas/america_latina.py", title="América Latina", icon=":material/public:"),
-        st.Page("paginas/radar.py", title="Radar de lançamentos", icon=":material/radar:"),
     ],
     "Comércio exterior": [
         st.Page("paginas/resumo_executivo.py", title="Resumo executivo", icon=":material/insights:"),

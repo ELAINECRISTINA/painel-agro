@@ -23,7 +23,6 @@
 | Safra e macroeconomia | 📊 **Visão do agro** | Safra do ano vs anterior, série histórica por cultura, mapa por estado, dólar, Selic e inflação, dados para download |
 | Monitor de mercado | 📰 **Notícias do agro** | Feeds RSS e páginas do setor, motivo de relevância, sentimento, temas e marcas citadas |
 | | 🌎 **América Latina** | Notícias em espanhol por país e tema (Google News), com sentimento por regras em espanhol |
-| | 📡 **Radar de lançamentos** | Lançamentos de pulverizadores por segmento, energia (bateria × combustão) e marca |
 | Comércio exterior | 📈 **Resumo executivo** | Indicadores de 12 meses e alertas automáticos de risco e oportunidade |
 | | 🚢 **Exportação e importação** | Comex Stat por país, estado, preço e peso médios |
 | | 🌐 **Mercados da América Latina** | UN Comtrade: tamanho de cada mercado e fatias de Brasil e China |
