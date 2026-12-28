@@ -21,13 +21,11 @@ from monitor.mn_collector_comtrade import coletar_comtrade  # noqa: E402
 from monitor.mn_collector_dolar import coletar_cotacao_dolar  # noqa: E402
 from monitor.mn_collector_frete import coletar_diesel, coletar_frete_importacao  # noqa: E402
 from monitor.mn_collector_latam import coletar_noticias_latam  # noqa: E402
-from monitor.mn_collector_radar import coletar_radar  # noqa: E402
 
 
 COLETAS = {
     "noticias": coletar_todas_noticias,
     "latam": coletar_noticias_latam,
-    "radar": coletar_radar,
     "comex": coletar_comex,
     "comtrade": coletar_comtrade,
     "frete": coletar_frete_importacao,
