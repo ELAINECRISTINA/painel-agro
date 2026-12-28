@@ -13,7 +13,7 @@
 - Como andam o dólar, a Selic, o IPCA e o IGP-M, que afetam receita de exportação, custo de insumos e crédito rural?
 - O que a imprensa do Brasil e da América Latina está noticiando sobre o agro, e com que tom?
 - Quando o tempo favorece a pulverização nas principais regiões produtoras nos próximos dias?
-- Para onde o Brasil exporta pulverizadores portáteis, de onde vêm os importados e quanto custa o frete?
+- Para onde o Brasil exporta máquinas agrícolas, de onde vêm as importadas e quanto custa o frete?
 
 ## 🧭 Páginas
 
@@ -24,8 +24,8 @@
 | Monitor de mercado | 📰 **Notícias do agro** | Feeds RSS e páginas do setor, motivo de relevância, sentimento, temas e marcas citadas |
 | | 🌎 **América Latina** | Notícias em espanhol por país e tema (Google News), com sentimento por regras em espanhol |
 | Comércio exterior | 📈 **Resumo executivo** | Indicadores de 12 meses e alertas automáticos de risco e oportunidade |
-| | 🚢 **Exportação e importação** | Comex Stat por país, estado, preço e peso médios |
-| | 🌐 **Mercados da América Latina** | UN Comtrade: tamanho de cada mercado e fatias de Brasil e China |
+| | 🚢 **Exportação e importação** | Máquinas agrícolas no Comex Stat por categoria, país e estado |
+| | 🌐 **Mercados da América Latina** | UN Comtrade: tamanho do mercado de máquinas agrícolas em cada país e fatias de Brasil e China |
 | | 🚚 **Custo de transporte** | Diesel semanal (ANP) e frete internacional das importações |
 | Campo | 🌦️ **Clima e pulverização** | Previsão horária, janela de pulverização, avisos do INMET e tendência de 30 dias |
 | | 🥔 **Cotações CEAGESP** | Preços de atacado de tomate e batata em São Paulo |
@@ -59,7 +59,7 @@
 | Banco Central – SGS e PTAX | Dólar, Selic, IPCA e IGP-M |
 | Feeds RSS, Agrolink, Embrapa, MAPA, Revista Cultivar e Google News | Notícias do Brasil e da América Latina |
 | Open-Meteo (CC BY 4.0) e INMET | Previsão horária, conjunto GFS de 30 dias e avisos meteorológicos |
-| Comex Stat (MDIC) e UN Comtrade | Exportações, importações e frete do NCM 8424.41 (pulverizadores portáteis) |
+| Comex Stat (MDIC) e UN Comtrade | Exportações, importações e frete de máquinas agrícolas: tratores, preparo do solo e plantio, colheita e pulverização (NCM/HS 8701, 8432, 8433 e 8424) |
 | ANP e CEAGESP | Preço semanal do diesel e cotações de atacado |
 
 ## 🚀 Como rodar
