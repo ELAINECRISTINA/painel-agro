@@ -1,9 +1,8 @@
-"""Testes das regras do monitor de mercado (relevância, sentimento, radar e clima)."""
+"""Testes das regras do monitor de mercado (relevância, sentimento e clima)."""
 import pandas as pd
 
 from monitor.mn_collector import _classificar_relevancia, _menciona_empresa
 from monitor.mn_collector_clima import _melhor_janela, classificar_janela
-from monitor.mn_collector_radar import classificar
 from monitor.mn_sentiment import _sentimento_regras
 from monitor.mn_settings import CRITERIOS_PULVERIZACAO
 from monitor.snapshot import _vazio
@@ -26,13 +25,6 @@ def test_sentimento_portugues_e_espanhol():
     assert _sentimento_regras("Reunião do setor acontece amanhã")[0] == "neutro"
     assert _sentimento_regras("La sequía afecta los cultivos de maíz", "es")[0] == "negativo"
     assert _sentimento_regras("La inflación se desacelera en marzo", "es")[0] == "positivo"
-
-
-def test_radar_classifica_e_descarta_ruido():
-    item = classificar("Marca lança pulverizador costal a bateria de 18V")
-    assert item["segmento"] == "Costal" and item["energia"] == "Bateria/elétrico" and item["lancamento"]
-    assert classificar("Avião agrícola cai durante pulverização") is None
-    assert classificar("Mercado de soja sobe") is None
 
 
 def test_melhor_janela_pega_a_maior_sequencia():
