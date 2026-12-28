@@ -1,4 +1,4 @@
-"""Importações de pulverizadores costais pelos países da América Latina (UN Comtrade)."""
+"""Importações de máquinas agrícolas pelos países da América Latina (UN Comtrade)."""
 
 import os
 import time
@@ -13,9 +13,7 @@ from monitor.mn_settings import (
     COMTRADE_ANO_INICIO,
     COMTRADE_PAISES,
     CONEXAO_S,
-    HS_COSTAIS,
-    PESO_MIN_PERFIL_COSTAL_KG,
-    VALOR_MIN_PERFIL_COSTAL_USD,
+    SH6_MAQUINAS,
 )
 
 URL_PUBLICA = "https://comtradeapi.un.org/public/v1/preview/C/A/HS"
@@ -24,10 +22,11 @@ URL_PARCEIROS = "https://comtradeapi.un.org/files/v1/app/reference/partnerAreas.
 PORTAL_COMTRADE = "https://comtradeplus.un.org/"
 
 CODIGO_MUNDO, CODIGO_BRASIL, CODIGO_CHINA = 0, 76, 156
-UNIDADE_NUMERO = 5  # qtyUnitCode 5 = número de itens
 MAX_LINHAS_PUBLICA = 500
+# A consulta pública devolve até 500 linhas: os países vão em grupos pequenos.
+PAISES_POR_CONSULTA_PUBLICA = 6
 
-COLUNAS = ["ano", "pais", "parceiro_codigo", "parceiro", "valor_usd", "unidades", "kg"]
+COLUNAS = ["ano", "pais", "parceiro_codigo", "parceiro", "valor_usd", "kg"]
 
 PARCEIROS_PT = {
     0: "Mundo", 76: "Brasil", 156: "China", 344: "Hong Kong", 490: "Taiwan",
@@ -88,19 +87,21 @@ def _get(url: str, params: dict, cabecalhos: dict) -> dict:
 
 @st.cache_data(ttl=CACHE_TTL_COMTRADE)
 def coletar_comtrade(
-    hs: str = HS_COSTAIS,
+    hs: tuple[str, ...] = tuple(SH6_MAQUINAS),
     ano_inicio: int = COMTRADE_ANO_INICIO,
 ) -> tuple[pd.DataFrame, str, list[str]]:
     """
-    Importações (valor, unidades e peso) de cada país por origem e ano.
+    Importações de máquinas agrícolas (valor e peso, somando os códigos) de cada país
+    por origem e ano.
     Retorna (dados, modo de acesso, avisos).
     """
     chave = _chave_api()
     anos = [str(a) for a in range(ano_inicio, date.today().year)]
     codigos = {codigo: nome for nome, codigo in COMTRADE_PAISES.items()}
     base = {
-        "reporterCode": ",".join(str(c) for c in codigos),
-        "cmdCode": hs,
+        "cmdCode": ",".join(hs),
+        # Soma os códigos de produto: uma linha por país, origem e ano.
+        "aggregateBy": "cmdCode",
         "flowCode": "M",
         # Totais sem quebra por regime aduaneiro, modal ou segundo parceiro.
         "partner2Code": 0,
@@ -111,23 +112,28 @@ def coletar_comtrade(
     if chave:
         url, cabecalhos, modo = URL_COM_CHAVE, {"Ocp-Apim-Subscription-Key": chave}, "com chave"
         lotes = [anos[i:i + 12] for i in range(0, len(anos), 12)]  # até 12 anos por consulta
+        grupos = [list(codigos)]
     else:
         url, cabecalhos, modo = URL_PUBLICA, {}, "pública (sem chave)"
         lotes = [[ano] for ano in anos]  # a consulta pública aceita um ano por vez
+        lista = list(codigos)
+        grupos = [lista[i:i + PAISES_POR_CONSULTA_PUBLICA] for i in range(0, len(lista), PAISES_POR_CONSULTA_PUBLICA)]
 
     linhas, avisos = [], []
     for lote in lotes:
-        try:
-            dados = _get(url, {**base, "period": ",".join(lote)}, cabecalhos)
-        except (requests.RequestException, ValueError) as erro:
-            avisos.append(f"{', '.join(lote)}: {erro}")
-            continue
-        registros = dados.get("data") or []
-        if not chave and len(registros) >= MAX_LINHAS_PUBLICA:
-            avisos.append(f"{lote[0]}: resultado cortado no limite de {MAX_LINHAS_PUBLICA} linhas da consulta pública.")
-        linhas.extend(registros)
-        if not chave:
-            time.sleep(1)  # respeita a frequência da consulta pública
+        for grupo in grupos:
+            parametros = {**base, "period": ",".join(lote), "reporterCode": ",".join(str(c) for c in grupo)}
+            try:
+                dados = _get(url, parametros, cabecalhos)
+            except (requests.RequestException, ValueError) as erro:
+                avisos.append(f"{', '.join(lote)}: {erro}")
+                continue
+            registros = dados.get("data") or []
+            if not chave and len(registros) >= MAX_LINHAS_PUBLICA:
+                avisos.append(f"{lote[0]}: resultado cortado no limite de {MAX_LINHAS_PUBLICA} linhas da consulta pública.")
+            linhas.extend(registros)
+            if not chave:
+                time.sleep(1)  # respeita a frequência da consulta pública
 
     if not linhas:
         return pd.DataFrame(columns=COLUNAS), modo, avisos
@@ -140,7 +146,6 @@ def coletar_comtrade(
         "parceiro_codigo": df["partnerCode"].astype(int),
         "parceiro": df["partnerCode"].astype(int).map(lambda c: nomes.get(c, f"Código {c}")),
         "valor_usd": pd.to_numeric(df["primaryValue"], errors="coerce"),
-        "unidades": pd.to_numeric(df["qty"], errors="coerce").where(df["qtyUnitCode"] == UNIDADE_NUMERO),
         "kg": pd.to_numeric(df["netWgt"], errors="coerce").where(lambda s: s > 0),
     })
     df = df.dropna(subset=["pais", "valor_usd"])
@@ -155,14 +160,6 @@ def coletar_comtrade(
 
 # ── Análise ───────────────────────────────────────────────────────────────────
 
-def aplicar_perfil_costal(df: pd.DataFrame) -> pd.DataFrame:
-    """Mantém só as origens com perfil de costal (preço ou peso médio por unidade)."""
-    origens = df[df["parceiro_codigo"] != CODIGO_MUNDO]
-    preco = origens["valor_usd"] / origens["unidades"].where(origens["unidades"] > 0)
-    peso = origens["kg"] / origens["unidades"].where(origens["unidades"] > 0)
-    return origens[(preco >= VALOR_MIN_PERFIL_COSTAL_USD) | (peso >= PESO_MIN_PERFIL_COSTAL_KG)]
-
-
 def _total(grupo: pd.DataFrame) -> float:
     mundo = grupo.loc[grupo["parceiro_codigo"] == CODIGO_MUNDO, "valor_usd"]
     if not mundo.empty:
@@ -173,12 +170,6 @@ def _total(grupo: pd.DataFrame) -> float:
 def _origem(grupo: pd.DataFrame, codigo: int) -> pd.Series:
     linha = grupo[grupo["parceiro_codigo"] == codigo]
     return linha.iloc[0] if not linha.empty else None
-
-
-def _preco(linha) -> float | None:
-    if linha is None or not linha["unidades"] or pd.isna(linha["unidades"]):
-        return None
-    return linha["valor_usd"] / linha["unidades"]
 
 
 def resumo_mercados(df: pd.DataFrame, ano: int) -> pd.DataFrame:
@@ -195,12 +186,10 @@ def resumo_mercados(df: pd.DataFrame, ano: int) -> pd.DataFrame:
         brasil, china = _origem(grupo, CODIGO_BRASIL), _origem(grupo, CODIGO_CHINA)
         valor_brasil = float(brasil["valor_usd"]) if brasil is not None else 0.0
         valor_china = float(china["valor_usd"]) if china is not None else 0.0
-        mundo = _origem(grupo, CODIGO_MUNDO)
         linhas.append({
             "pais": pais,
             "mercado_usd": total,
             "crescimento": (total / total_ant - 1) * 100 if total_ant else None,
-            "unidades": mundo["unidades"] if mundo is not None else origens["unidades"].sum(min_count=1),
             "valor_brasil": valor_brasil,
             "valor_china": valor_china,
             "valor_outros": max(total - valor_brasil - valor_china, 0.0),
@@ -208,8 +197,6 @@ def resumo_mercados(df: pd.DataFrame, ano: int) -> pd.DataFrame:
             "fatia_china": valor_china / total * 100,
             "nao_brasil_usd": total - valor_brasil,
             "principal_origem": principal["parceiro"] if principal is not None else "—",
-            "preco_brasil": _preco(brasil),
-            "preco_china": _preco(china),
         })
     return pd.DataFrame(linhas).sort_values("mercado_usd", ascending=False).reset_index(drop=True) if linhas else pd.DataFrame()
 
@@ -231,14 +218,11 @@ def serie_pais(df: pd.DataFrame, pais: str) -> pd.DataFrame:
 
 
 def origens_pais(df: pd.DataFrame, pais: str, ano: int) -> pd.DataFrame:
-    """Todas as origens de um país em um ano, com preço e peso médios."""
+    """Todas as origens de um país em um ano, com a participação de cada uma."""
     grupo = df[(df["pais"] == pais) & (df["ano"] == ano)]
     total = _total(grupo)
     origens = grupo[grupo["parceiro_codigo"] != CODIGO_MUNDO].copy()
     if origens.empty or not total:
         return pd.DataFrame()
-    unidades = origens["unidades"].where(origens["unidades"] > 0)
     origens["participacao"] = origens["valor_usd"] / total * 100
-    origens["preco_medio"] = origens["valor_usd"] / unidades
-    origens["kg_unidade"] = origens["kg"] / unidades
     return origens.sort_values("valor_usd", ascending=False).reset_index(drop=True)

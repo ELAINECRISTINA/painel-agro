@@ -289,13 +289,19 @@ CRITERIOS_PULVERIZACAO = {
 
 # ── Comércio exterior (Comex Stat / MDIC) ─────────────────────────────────────
 
-# NCM 8424.41.00 — Pulverizadores portáteis, para agricultura ou horticultura.
-# Inclui costais (manuais e motorizados) e pulverizadores pequenos de mão.
-NCM_COSTAIS = "84244100"
+# Máquinas agrícolas acompanhadas, por categoria, em códigos SH6 (os mesmos no NCM
+# brasileiro e no HS internacional). Ficam de fora peças, cortadores de grama e
+# tratores rodoviários, que não são máquinas agrícolas.
+MAQUINAS_AGRICOLAS = {
+    "Tratores": ["870110", "870191", "870192", "870193", "870194", "870195"],
+    "Preparo do solo e plantio": ["843210", "843221", "843229", "843231", "843239",
+                                  "843241", "843242", "843280"],
+    "Colheita": ["843330", "843340", "843351", "843352", "843353", "843359"],
+    "Pulverização e aplicação": ["842441", "842449", "842482"],
+}
+SH6_MAQUINAS = [codigo for codigos in MAQUINAS_AGRICOLAS.values() for codigo in codigos]
+CATEGORIA_POR_SH6 = {codigo: nome for nome, codigos in MAQUINAS_AGRICOLAS.items() for codigo in codigos}
 COMEX_ANO_INICIO = 2019
-# Peso médio a partir do qual o fluxo tem perfil de costal (um costal vazio pesa
-# cerca de 4 a 6 kg; borrifadores pequenos ficam abaixo de 1 kg).
-PESO_MIN_PERFIL_COSTAL_KG = 2.0
 
 # ── Custo de transporte (ANP + Comex Stat) ────────────────────────────────────
 DIESEL_ANO_INICIO = 2019
@@ -304,8 +310,6 @@ UFS_AGRO = ["MT", "GO", "MS", "PR", "RS", "SP", "MG", "BA", "MA", "TO", "PI"]
 
 # ── Mercados da América Latina (UN Comtrade) ──────────────────────────────────
 
-# HS 8424.41 — mesmo produto do NCM 8424.41.00, na classificação internacional.
-HS_COSTAIS = "842441"
 COMTRADE_ANO_INICIO = 2019
 # Países que informam importações ao Comtrade → código M49 da ONU.
 COMTRADE_PAISES = {
@@ -314,19 +318,16 @@ COMTRADE_PAISES = {
     "El Salvador": 222, "Guatemala": 320, "Honduras": 340, "México": 484,
     "Nicarágua": 558, "Panamá": 591, "Paraguai": 600, "Peru": 604, "Uruguai": 858,
 }
-# Perfil de costal por origem: preço médio ≥ US$ 10 por unidade ou ≥ 2 kg por unidade.
-VALOR_MIN_PERFIL_COSTAL_USD = 10.0
 
 # ── Resumo executivo (regras dos alertas) ─────────────────────────────────────
 # Destinos: só entram nos alertas os que somaram ao menos este valor em uma das janelas.
-ALERTA_DESTINO_MIN_USD = 1_000_000
+ALERTA_DESTINO_MIN_USD = 5_000_000
 ALERTA_VARIACAO_PCT = 30            # queda/alta de exportação (12 meses) que gera alerta
 ALERTA_PERDA_FATIA_PP = 10          # perda de fatia do Brasil (pontos) que gera alerta
 ALERTA_ANOS_COMPARACAO_FATIA = 3    # compara a fatia com N anos antes
-ESPACO_MERCADO_MIN_USD = 2_000_000  # mercado mínimo para ser oportunidade
+ESPACO_MERCADO_MIN_USD = 20_000_000  # mercado mínimo para ser oportunidade
 ESPACO_FATIA_BRASIL_MAX = 20        # fatia do Brasil abaixo da qual há espaço
-ALERTA_IMPORT_COSTAL_UNIDADES = 30_000  # unidades/12 meses importadas com perfil de costal
-PRECO_CHINA_PEQUENOS_USD = 10       # abaixo disso, a China vende sobretudo borrifadores pequenos
+ALERTA_IMPORT_VARIACAO_PCT = 25     # alta da importação brasileira (12 meses) que gera atenção
 
 # ── Cache ─────────────────────────────────────────────────────────────────────
 

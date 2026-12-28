@@ -4,19 +4,17 @@ from dataclasses import dataclass
 
 import pandas as pd
 
-from monitor.mn_collector_comex import janelas_12_meses, resumo_por_pais, totais, variacao
+from monitor.mn_collector_comex import janelas_12_meses, resumo_por_categoria, resumo_por_pais, totais, variacao
 from monitor.mn_collector_comtrade import resumo_mercados
 from monitor.mn_settings import (
     ALERTA_ANOS_COMPARACAO_FATIA,
     ALERTA_DESTINO_MIN_USD,
-    ALERTA_IMPORT_COSTAL_UNIDADES,
+    ALERTA_IMPORT_VARIACAO_PCT,
     ALERTA_PERDA_FATIA_PP,
     ALERTA_VARIACAO_PCT,
     COMTRADE_PAISES,
     ESPACO_FATIA_BRASIL_MAX,
     ESPACO_MERCADO_MIN_USD,
-    PESO_MIN_PERFIL_COSTAL_KG,
-    PRECO_CHINA_PEQUENOS_USD,
 )
 
 COBERTURA_MINIMA = 0.75
@@ -56,39 +54,35 @@ def variacao_destinos(exportacao: pd.DataFrame, ultimo: pd.Timestamp) -> pd.Data
 
 
 def variacao_estados(df_uf: pd.DataFrame, ultimo: pd.Timestamp) -> pd.DataFrame:
-    """Exportação por estado (12 meses), com variação e preço/peso médios."""
+    """Exportação por estado (12 meses), com variação e a categoria de maior valor."""
     exportacao = df_uf[df_uf["fluxo"] == "Exportação"]
     _, atual, anterior = janelas_12_meses(exportacao, ultimo)
-    agg = atual.groupby("uf")[["fob_usd", "kg", "unidades"]].sum()
+    agg = atual.groupby("uf")["fob_usd"].sum()
     if agg.empty:
         return pd.DataFrame()
     ant = anterior.groupby("uf")["fob_usd"].sum().reindex(agg.index)
-    unidades = agg["unidades"].where(agg["unidades"] > 0)
+    por_categoria = atual.groupby(["uf", "categoria"])["fob_usd"].sum()
+    principal = por_categoria.groupby(level="uf").idxmax().map(lambda chave: chave[1])
     tabela = pd.DataFrame({
-        "atual": agg["fob_usd"],
+        "atual": agg,
         "anterior": ant,
-        "variacao": (agg["fob_usd"] / ant.where(ant > 0) - 1) * 100,
-        "participacao": agg["fob_usd"] / agg["fob_usd"].sum() * 100,
-        "preco_medio": agg["fob_usd"] / unidades,
-        "kg_unidade": agg["kg"] / unidades,
+        "variacao": (agg / ant.where(ant > 0) - 1) * 100,
+        "participacao": agg / agg.sum() * 100,
+        "principal_categoria": principal.reindex(agg.index),
     })
     return tabela.sort_values("atual", ascending=False).rename_axis("uf").reset_index()
 
 
-def importacao_costal(importacao: pd.DataFrame, ultimo: pd.Timestamp) -> dict:
-    """Totais de 12 meses da importação com perfil de costal (peso por unidade)."""
-    peso = importacao["kg"] / importacao["unidades"].where(importacao["unidades"] > 0)
-    costal = importacao[peso >= PESO_MIN_PERFIL_COSTAL_KG]
-    _, atual, anterior = janelas_12_meses(costal, ultimo)
-    _, total_atual, _ = janelas_12_meses(importacao, ultimo)
+def importacao_total(importacao: pd.DataFrame, ultimo: pd.Timestamp) -> dict:
+    """Valor importado em 12 meses, variação e categoria com maior valor."""
+    _, atual, anterior = janelas_12_meses(importacao, ultimo)
     t, t_ant = totais(atual), totais(anterior)
+    categorias = resumo_por_categoria(atual, anterior)
     return {
         "fob_usd": t["fob_usd"],
-        "unidades": t["unidades"],
-        "unidades_ant": t_ant["unidades"],
-        "variacao_unidades": variacao(t["unidades"], t_ant["unidades"]),
-        "fatia_do_total": t["fob_usd"] / total_atual["fob_usd"].sum() * 100 if total_atual["fob_usd"].sum() else None,
-        "preco_medio": t["preco_medio"],
+        "fob_usd_ant": t_ant["fob_usd"],
+        "variacao": variacao(t["fob_usd"], t_ant["fob_usd"]),
+        "principal_categoria": categorias["categoria"].iloc[0] if not categorias.empty else None,
     }
 
 
@@ -119,8 +113,6 @@ def evolucao_fatias(df: pd.DataFrame, ano: int) -> pd.DataFrame:
     tabela["crescimento_periodo"] = (
         tabela["mercado_usd"] / tabela["mercado_usd_base"].where(tabela["mercado_usd_base"] > 0) - 1
     ) * 100
-    # Preço médio chinês muito baixo indica borrifadores pequenos, não costais.
-    tabela["china_pequenos"] = tabela["preco_china"] < PRECO_CHINA_PEQUENOS_USD
     return tabela
 
 
@@ -129,7 +121,7 @@ def evolucao_fatias(df: pd.DataFrame, ano: int) -> pd.DataFrame:
 def gerar_alertas(
     destinos: pd.DataFrame,
     estados: pd.DataFrame,
-    imp_costal: dict,
+    importacao: dict,
     fatias: pd.DataFrame,
     ano_comtrade: int | None,
 ) -> list[Alerta]:
@@ -157,14 +149,14 @@ def gerar_alertas(
             nivel = "atencao" if e["variacao"] < 0 else "oportunidade"
             alertas.append(Alerta(nivel, "Estado exportador",
                                   f"**{e['uf']}** ({_pct(e['participacao'], False)} da exportação, "
-                                  f"US$ {e['preco_medio']:,.0f}/unidade): {_pct(e['variacao'])} em 12 meses.",
+                                  f"sobretudo {str(e['principal_categoria']).lower()}): {_pct(e['variacao'])} em 12 meses.",
                                   abs(e["atual"] - (e["anterior"] or 0))))
 
-    if imp_costal["unidades"] >= ALERTA_IMPORT_COSTAL_UNIDADES:
+    if importacao["variacao"] is not None and importacao["variacao"] >= ALERTA_IMPORT_VARIACAO_PCT:
         alertas.append(Alerta("atencao", "Importados no Brasil",
-                              f"Entraram **{imp_costal['unidades']:,.0f} unidades** com perfil de costal "
-                              f"em 12 meses (limite de atenção: {ALERTA_IMPORT_COSTAL_UNIDADES:,}).".replace(",", "."),
-                              imp_costal["fob_usd"]))
+                              f"A importação de máquinas agrícolas subiu **{_pct(importacao['variacao'])}** em 12 meses "
+                              f"({_usd(importacao['fob_usd_ant'])} → {_usd(importacao['fob_usd'])}).",
+                              importacao["fob_usd"]))
 
     if ano_comtrade and not fatias.empty:
         ano_base = ano_comtrade - ALERTA_ANOS_COMPARACAO_FATIA
@@ -173,8 +165,6 @@ def gerar_alertas(
                 quem = ""
                 if pd.notna(f["delta_china"]) and f["delta_china"] > 0:
                     quem = f"; China {f['fatia_china_base']:.0f}% → {f['fatia_china']:.0f}%"
-                    if f["china_pequenos"]:
-                        quem += " (sobretudo borrifadores pequenos)"
                 alertas.append(Alerta("risco", "Perda de fatia",
                                       f"**{f['pais']}**: Brasil {f['fatia_brasil_base']:.0f}% → "
                                       f"{f['fatia_brasil']:.0f}% entre {ano_base} e {ano_comtrade}{quem}.",
@@ -199,7 +189,7 @@ def dados_resumo(df_paises: pd.DataFrame, df_uf: pd.DataFrame, df_comtrade: pd.D
 
     destinos = variacao_destinos(exportacao, ultimo)
     estados = variacao_estados(df_uf, ultimo) if not df_uf.empty else pd.DataFrame()
-    imp_costal = importacao_costal(importacao, ultimo)
+    imp = importacao_total(importacao, ultimo)
     ano_ct = ano_referencia(df_comtrade)
     fatias = evolucao_fatias(df_comtrade, ano_ct) if ano_ct else pd.DataFrame()
     return {
@@ -209,11 +199,12 @@ def dados_resumo(df_paises: pd.DataFrame, df_uf: pd.DataFrame, df_comtrade: pd.D
         "resumo_destinos": resumo_por_pais(exp_atual, exp_ant),
         "destinos": destinos,
         "estados": estados,
-        "imp_costal": imp_costal,
+        "importacao": imp,
+        "categorias_exp": resumo_por_categoria(exp_atual, exp_ant),
         "ano_comtrade": ano_ct,
         "fatias": fatias,
         "alertas": gerar_alertas(
             destinos, estados if not estados.empty else pd.DataFrame(columns=["variacao"]),
-            imp_costal, fatias, ano_ct,
+            imp, fatias, ano_ct,
         ),
     }

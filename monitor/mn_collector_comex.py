@@ -1,4 +1,4 @@
-"""Exportações e importações brasileiras de pulverizadores costais (Comex Stat / MDIC)."""
+"""Exportações e importações brasileiras de máquinas agrícolas (Comex Stat / MDIC)."""
 
 from datetime import date
 
@@ -6,23 +6,24 @@ import pandas as pd
 import requests
 import streamlit as st
 
-from monitor.mn_settings import CACHE_TTL_COMEX, COMEX_ANO_INICIO, CONEXAO_S, NCM_COSTAIS
+from monitor.mn_settings import CACHE_TTL_COMEX, CATEGORIA_POR_SH6, COMEX_ANO_INICIO, CONEXAO_S, SH6_MAQUINAS
 
 URL_COMEX = "https://api-comexstat.mdic.gov.br/general"
 PORTAL_COMEX = "https://comexstat.mdic.gov.br/"
 
 FLUXOS = {"export": "Exportação", "import": "Importação"}
-COLUNAS_PAISES = ["fluxo", "data", "ano", "pais", "fob_usd", "kg", "unidades"]
-COLUNAS_UF = ["fluxo", "data", "ano", "uf", "fob_usd", "kg", "unidades"]
+COLUNAS_PAISES = ["fluxo", "data", "ano", "pais", "categoria", "ncm", "fob_usd", "kg", "unidades"]
+COLUNAS_UF = ["fluxo", "data", "ano", "uf", "categoria", "ncm", "fob_usd", "kg", "unidades"]
 
 
-def _consultar(fluxo: str, detalhe: str, mensal: bool, ncm: str, ano_inicio: int) -> list[dict]:
+def _consultar(fluxo: str, detalhe: str, mensal: bool, sh6: list[str], ano_inicio: int) -> list[dict]:
     corpo = {
         "flow": fluxo,
         "monthDetail": mensal,
         "period": {"from": f"{ano_inicio}-01", "to": f"{date.today().year}-12"},
-        "filters": [{"filter": "ncm", "values": [ncm]}],
-        # A quantidade em unidades (metricStatistic) exige o NCM nos detalhes.
+        "filters": [{"filter": "subHeading", "values": list(sh6)}],
+        # A quantidade em unidades (metricStatistic) exige o NCM nos detalhes;
+        # o NCM também indica a categoria da máquina.
         "details": [detalhe, "ncm"],
         "metrics": ["metricFOB", "metricKG", "metricStatistic"],
     }
@@ -39,6 +40,8 @@ def _numeros(df: pd.DataFrame) -> pd.DataFrame:
     df["kg"] = pd.to_numeric(df.pop("metricKG"), errors="coerce").fillna(0.0)
     df["unidades"] = pd.to_numeric(df.pop("metricStatistic"), errors="coerce").fillna(0.0)
     df["ano"] = df["year"].astype(int)
+    df["ncm"] = df["coNcm"].astype(str)
+    df["categoria"] = df["ncm"].str[:6].map(CATEGORIA_POR_SH6).fillna("Outras")
     return df
 
 
@@ -48,15 +51,15 @@ def _data(df: pd.DataFrame) -> pd.Series:
 
 @st.cache_data(ttl=CACHE_TTL_COMEX)
 def coletar_comex(
-    ncm: str = NCM_COSTAIS,
+    sh6: tuple[str, ...] = tuple(SH6_MAQUINAS),
     ano_inicio: int = COMEX_ANO_INICIO,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Retorna (mensal por país, mensal por UF) para exportação e importação."""
+    """Retorna (mensal por país, mensal por UF) para exportação e importação, por NCM."""
     vazio = pd.DataFrame(columns=COLUNAS_PAISES), pd.DataFrame(columns=COLUNAS_UF)
     paises, ufs = [], []
     try:
         for fluxo, rotulo in FLUXOS.items():
-            df = pd.DataFrame(_consultar(fluxo, "country", True, ncm, ano_inicio))
+            df = pd.DataFrame(_consultar(fluxo, "country", True, sh6, ano_inicio))
             if not df.empty:
                 df = _numeros(df)
                 df["fluxo"] = rotulo
@@ -64,7 +67,7 @@ def coletar_comex(
                 df["data"] = _data(df)
                 paises.append(df[COLUNAS_PAISES])
 
-            df = pd.DataFrame(_consultar(fluxo, "state", True, ncm, ano_inicio))
+            df = pd.DataFrame(_consultar(fluxo, "state", True, sh6, ano_inicio))
             if not df.empty:
                 df = _numeros(df)
                 df["fluxo"] = rotulo
@@ -124,5 +127,21 @@ def resumo_por_pais(atual: pd.DataFrame, anterior: pd.DataFrame) -> pd.DataFrame
         "kg_unidade": agg["kg"] / agg["unidades"].where(agg["unidades"] > 0),
         "participacao": agg["fob_usd"] / agg["fob_usd"].sum() * 100,
         "variacao": (agg["fob_usd"] / agg_ant.reindex(agg.index).where(lambda s: s > 0) - 1) * 100,
+    })
+    return resumo.sort_values("fob_usd", ascending=False).reset_index()
+
+
+def resumo_por_categoria(atual: pd.DataFrame, anterior: pd.DataFrame) -> pd.DataFrame:
+    """Valor, unidades e preço médio por categoria de máquina nos últimos 12 meses."""
+    if atual.empty:
+        return pd.DataFrame()
+    agg = atual.groupby("categoria")[["fob_usd", "unidades"]].sum()
+    agg_ant = anterior.groupby("categoria")[["fob_usd", "unidades"]].sum().reindex(agg.index)
+    resumo = pd.DataFrame({
+        "fob_usd": agg["fob_usd"],
+        "unidades": agg["unidades"],
+        "preco_medio": agg["fob_usd"] / agg["unidades"].where(agg["unidades"] > 0),
+        "participacao": agg["fob_usd"] / agg["fob_usd"].sum() * 100,
+        "variacao": (agg["fob_usd"] / agg_ant["fob_usd"].where(agg_ant["fob_usd"] > 0) - 1) * 100,
     })
     return resumo.sort_values("fob_usd", ascending=False).reset_index()

@@ -169,23 +169,37 @@ def buscar_noticias(termo: str | None = None, dias: int = 7, limite: int = 15) -
     }
 
 
-def comercio_exterior(fluxo: str = "Exportação", top: int = 10) -> dict:
-    from monitor.mn_collector_comex import coletar_comex, janelas_12_meses, resumo_por_pais, totais, variacao
+def comercio_exterior(fluxo: str = "Exportação", top: int = 10, categoria: str | None = None) -> dict:
+    from monitor.mn_collector_comex import (
+        coletar_comex, janelas_12_meses, resumo_por_categoria, resumo_por_pais, totais, variacao,
+    )
+    from monitor.mn_settings import MAQUINAS_AGRICOLAS
     from monitor.snapshot import carregar
     (paises, _), origem = carregar("comex", coletar_comex)
     if paises.empty:
         return {"erro": "Comex Stat indisponível no momento"}
     fluxo = "Importação" if fluxo and fluxo.lower().startswith("imp") else "Exportação"
     dados = paises[paises["fluxo"] == fluxo]
+    if categoria:
+        nomes = {c.casefold(): c for c in MAQUINAS_AGRICOLAS}
+        escolhida = next((c for chave, c in nomes.items() if categoria.casefold() in chave), None)
+        if not escolhida:
+            return {"erro": f"categoria desconhecida: {categoria}", "categorias": list(MAQUINAS_AGRICOLAS)}
+        dados = dados[dados["categoria"] == escolhida]
     ultimo, atual, anterior = janelas_12_meses(dados)
     t, t_ant = totais(atual), totais(anterior)
     resumo = resumo_por_pais(atual, anterior).head(max(1, min(int(top), 20)))
+    categorias = resumo_por_categoria(atual, anterior)
     return {
-        "produto": "NCM 8424.41 — pulverizadores portáteis (costais e pequenos de mão)",
+        "produto": "Máquinas agrícolas (tratores, preparo do solo e plantio, colheita e pulverização)"
+                   + (f" — categoria {escolhida}" if categoria else ""),
         "fluxo": fluxo, "referencia": f"12 meses até {ultimo:%m/%Y}, comparados aos 12 anteriores",
         "fonte": f"Comex Stat / MDIC ({origem})",
         "total_fob_usd": _num(t["fob_usd"], 0), "variacao_%": _num(variacao(t["fob_usd"], t_ant["fob_usd"])),
-        "unidades": _num(t["unidades"], 0), "preco_medio_usd": _num(t["preco_medio"], 2),
+        **({"unidades": _num(t["unidades"], 0), "preco_medio_usd": _num(t["preco_medio"], 2)} if categoria else {}),
+        "categorias": [{"categoria": r["categoria"], "fob_usd": _num(r["fob_usd"], 0),
+                        "participacao_%": _num(r["participacao"]), "variacao_%": _num(r["variacao"])}
+                       for _, r in categorias.iterrows()],
         "paises": [{"pais": r["pais"], "fob_usd": _num(r["fob_usd"], 0), "participacao_%": _num(r["participacao"]),
                     "variacao_%": _num(r["variacao"])} for _, r in resumo.iterrows()],
     }
@@ -203,7 +217,7 @@ def mercados_latam(ano: int | None = None) -> dict:
     if resumo.empty:
         return {"erro": f"sem dados para {ano}", "anos_disponiveis": sorted(int(a) for a in df["ano"].dropna().unique())}
     return {
-        "produto": "HS 8424.41 — pulverizadores portáteis", "ano": ano, "fonte": f"UN Comtrade ({origem})",
+        "produto": "Máquinas agrícolas (tratores, preparo do solo e plantio, colheita e pulverização)", "ano": ano, "fonte": f"UN Comtrade ({origem})",
         "mercado_total_usd": _num(resumo["mercado_usd"].sum(), 0),
         "paises": [{"pais": r["pais"], "mercado_usd": _num(r["mercado_usd"], 0), "fatia_brasil_%": _num(r["fatia_brasil"]),
                     "fatia_china_%": _num(r["fatia_china"]), "principal_origem": r["principal_origem"]}
@@ -290,12 +304,16 @@ FERRAMENTAS: dict[str, tuple[Callable, dict]] = {
             "dias": {"type": "integer", "description": "Janela em dias (1 a 30)"},
             "limite": {"type": "integer", "description": "Máximo de notícias (1 a 25)"}}}}),
     "comercio_exterior": (comercio_exterior, {
-        "description": "Exportação ou importação brasileira de pulverizadores portáteis nos últimos 12 meses, com principais países.",
+        "description": "Exportação ou importação brasileira de máquinas agrícolas nos últimos 12 meses, "
+                       "com principais países e valor por categoria. Unidades e preço médio só com uma categoria.",
         "parameters": {"type": "object", "properties": {
             "fluxo": {"type": "string", "enum": ["Exportação", "Importação"]},
+            "categoria": {"type": "string", "enum": ["Tratores", "Preparo do solo e plantio", "Colheita",
+                                                     "Pulverização e aplicação"],
+                          "description": "Filtra uma categoria de máquina (opcional)"},
             "top": {"type": "integer", "description": "Quantos países (1 a 20)"}}}}),
     "mercados_latam": (mercados_latam, {
-        "description": "Tamanho do mercado de pulverizadores portáteis em cada país da América Latina e fatias de Brasil e China.",
+        "description": "Tamanho do mercado de máquinas agrícolas (importações) em cada país da América Latina e fatias de Brasil e China.",
         "parameters": {"type": "object", "properties": {"ano": {"type": "integer", "description": "Ano (opcional)"}}}}),
     "clima_pulverizacao": (clima_pulverizacao, {
         "description": "Previsão de 7 dias e janela de pulverização (horas favoráveis) nas cidades monitoradas.",

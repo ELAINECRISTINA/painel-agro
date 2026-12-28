@@ -8,7 +8,14 @@ import requests
 import streamlit as st
 
 from monitor.mn_collector_comex import URL_COMEX
-from monitor.mn_settings import CACHE_TTL_COMEX, COMEX_ANO_INICIO, CONEXAO_S, DIESEL_ANO_INICIO, NCM_COSTAIS
+from monitor.mn_settings import (
+    CACHE_TTL_COMEX,
+    CATEGORIA_POR_SH6,
+    COMEX_ANO_INICIO,
+    CONEXAO_S,
+    DIESEL_ANO_INICIO,
+    SH6_MAQUINAS,
+)
 
 URL_ANP = (
     "https://www.gov.br/anp/pt-br/assuntos/precos-e-defesa-da-concorrencia/arquivos-precos/"
@@ -81,7 +88,7 @@ def variacao_semanas(serie: pd.DataFrame, semanas: int) -> float | None:
 
 @st.cache_data(ttl=CACHE_TTL_COMEX)
 def coletar_frete_importacao(
-    ncm: str = NCM_COSTAIS,
+    sh6: tuple[str, ...] = tuple(SH6_MAQUINAS),
     ano_inicio: int = COMEX_ANO_INICIO,
 ) -> tuple[pd.DataFrame, str | None]:
     """Importações mensais por país com FOB, frete e seguro internacionais (US$)."""
@@ -89,7 +96,7 @@ def coletar_frete_importacao(
         "flow": "import",
         "monthDetail": True,
         "period": {"from": f"{ano_inicio}-01", "to": f"{date.today().year}-12"},
-        "filters": [{"filter": "ncm", "values": [ncm]}],
+        "filters": [{"filter": "subHeading", "values": list(sh6)}],
         "details": ["country", "ncm"],
         "metrics": ["metricFOB", "metricFreight", "metricInsurance", "metricCIF",
                     "metricKG", "metricStatistic"],
@@ -109,7 +116,8 @@ def coletar_frete_importacao(
         df[destino] = pd.to_numeric(df[origem], errors="coerce").fillna(0.0)
     df["data"] = pd.to_datetime(df["year"] + "-" + df["monthNumber"].astype(str).str.zfill(2) + "-01")
     df["pais"] = df["country"]
-    return df[["data", "pais", *numeros.values()]], None
+    df["categoria"] = df["coNcm"].astype(str).str[:6].map(CATEGORIA_POR_SH6).fillna("Outras")
+    return df[["data", "pais", "categoria", *numeros.values()]], None
 
 
 def indicadores_frete(df: pd.DataFrame) -> dict:
