@@ -57,3 +57,32 @@ def test_snapshot_reconhece_resultado_vazio():
     assert _vazio((pd.DataFrame(), "modo", []))
     assert not _vazio((pd.DataFrame({"a": [1]}), None))
     assert _vazio((None, None))
+
+
+def test_categorias_de_maquinas_cobrem_os_codigos_sem_repetir():
+    from monitor.mn_settings import CATEGORIA_POR_SH6, MAQUINAS_AGRICOLAS, SH6_MAQUINAS
+    assert len(SH6_MAQUINAS) == len(set(SH6_MAQUINAS)) == len(CATEGORIA_POR_SH6)
+    assert CATEGORIA_POR_SH6["870193"] == "Tratores"
+    assert CATEGORIA_POR_SH6["843351"] == "Colheita"
+    assert all(len(c) == 6 for codigos in MAQUINAS_AGRICOLAS.values() for c in codigos)
+
+
+def test_resumo_por_categoria_e_alerta_de_importacao():
+    from monitor.mn_collector_comex import resumo_por_categoria
+    from monitor.mn_resumo import gerar_alertas, importacao_total
+
+    datas = pd.date_range("2024-01-01", "2025-12-01", freq="MS")
+    linhas = [{"data": d, "categoria": c, "pais": "Argentina", "fob_usd": v * (2 if d.year == 2025 else 1),
+               "kg": 1.0, "unidades": 1.0}
+              for d in datas for c, v in (("Tratores", 300.0), ("Colheita", 100.0))]
+    df = pd.DataFrame(linhas)
+    atual, anterior = df[df["data"].dt.year == 2025], df[df["data"].dt.year == 2024]
+    resumo = resumo_por_categoria(atual, anterior)
+    assert resumo["categoria"].tolist() == ["Tratores", "Colheita"]
+    assert round(resumo["participacao"].iloc[0]) == 75 and round(resumo["variacao"].iloc[0]) == 100
+
+    imp = importacao_total(df, datas.max())
+    assert round(imp["variacao"]) == 100 and imp["principal_categoria"] == "Tratores"
+    alertas = gerar_alertas(pd.DataFrame(columns=["variacao"]), pd.DataFrame(columns=["variacao"]),
+                            imp, pd.DataFrame(), None)
+    assert [a.tema for a in alertas] == ["Importados no Brasil"]
