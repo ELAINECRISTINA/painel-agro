@@ -77,7 +77,10 @@ st.caption(
 
 with st.spinner("Consultando o UN Comtrade (a primeira carga do dia pode levar até 1 minuto)..."):
     (df, modo, avisos), origem = carregar("comtrade", coletar_comtrade)
-rotulo_origem(origem)
+if modo.startswith("base"):
+    st.caption(f"📦 Dados anuais do UN Comtrade — {modo}.")
+else:
+    rotulo_origem(origem)
 
 if avisos:
     st.warning("UN Comtrade — algumas consultas falharam: " + " · ".join(avisos[:3]))
@@ -196,7 +199,7 @@ else:
     )
 
 st.caption(
-    f"Fonte: [UN Comtrade]({PORTAL_COMTRADE}) — acesso {modo}. Os números podem diferir "
+    f"Fonte: [UN Comtrade]({PORTAL_COMTRADE}) — {modo if modo.startswith('base') else 'acesso ' + modo}. Os números podem diferir "
     "das exportações brasileiras do Comex Stat (página Comércio Exterior): cada país registra "
     "as próprias importações, em geral pelo valor CIF e com diferenças de data e de "
     "classificação."
