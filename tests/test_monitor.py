@@ -86,3 +86,18 @@ def test_resumo_por_categoria_e_alerta_de_importacao():
     alertas = gerar_alertas(pd.DataFrame(columns=["variacao"]), pd.DataFrame(columns=["variacao"]),
                             imp, pd.DataFrame(), None)
     assert [a.tema for a in alertas] == ["Importados no Brasil"]
+
+
+def test_base_do_comtrade_ida_e_volta(tmp_path):
+    from monitor.mn_collector_comtrade import ler_base, salvar_base
+
+    df = pd.DataFrame({
+        "ano": pd.array([2024, 2024, 2024], dtype="Int64"), "pais": ["Paraguai"] * 3,
+        "parceiro_codigo": [0, 76, 156], "parceiro": ["Mundo", "Brasil", "China"],
+        "valor_usd": [344e6, 264e6, 30e6], "kg": [1e7, 8e6, None],
+    })
+    arquivo = salvar_base(df, tmp_path / "base.csv")
+    base, gerada = ler_base(arquivo)
+    assert gerada is not None
+    assert base.set_index("parceiro")["valor_usd"].to_dict() == {"Mundo": 344e6, "Brasil": 264e6, "China": 30e6}
+    assert base["pais"].unique().tolist() == ["Paraguai"]
