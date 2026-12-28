@@ -2,7 +2,8 @@
 
 import os
 import time
-from datetime import date
+from datetime import date, datetime
+from pathlib import Path
 
 import pandas as pd
 import requests
@@ -26,6 +27,13 @@ CODIGO_MUNDO, CODIGO_BRASIL, CODIGO_CHINA = 0, 76, 156
 MAX_LINHAS_PUBLICA = 500
 
 COLUNAS = ["ano", "pais", "parceiro_codigo", "parceiro", "valor_usd", "kg"]
+
+# Base salva no repositório. Os dados são anuais e mudam pouco, e a API pública pode
+# levar minutos para responder; com a base, as páginas abrem na hora. Ela é refeita
+# por scripts/atualizar_monitor.py e só é trocada pela consulta ao vivo depois de vencida.
+ARQUIVO_BASE = Path(__file__).resolve().parent.parent / "data" / "comtrade_maquinas.csv"
+BASE_VALIDADE_DIAS = 120
+COLUNAS_BASE = ["ano", "pais_codigo", "parceiro_codigo", "valor_usd", "kg"]
 
 PARCEIROS_PT = {
     0: "Mundo", 76: "Brasil", 156: "China", 344: "Hong Kong", 490: "Taiwan",
@@ -84,16 +92,72 @@ def _get(url: str, params: dict, cabecalhos: dict) -> dict:
     return {}
 
 
+def _montar(bruto: pd.DataFrame, nomes: dict[int, str]) -> pd.DataFrame:
+    """Converte as colunas da API (ou da base salva) no formato usado pelas páginas."""
+    paises = {codigo: nome for nome, codigo in COMTRADE_PAISES.items()}
+    parceiro = pd.to_numeric(bruto["parceiro_codigo"], errors="coerce").astype("Int64")
+    df = pd.DataFrame({
+        "ano": pd.to_numeric(bruto["ano"], errors="coerce").astype("Int64"),
+        "pais": pd.to_numeric(bruto["pais_codigo"], errors="coerce").map(paises),
+        "parceiro_codigo": parceiro,
+        "parceiro": parceiro.map(lambda c: nomes.get(int(c), f"Código {c}") if pd.notna(c) else None),
+        "valor_usd": pd.to_numeric(bruto["valor_usd"], errors="coerce"),
+        "kg": pd.to_numeric(bruto["kg"], errors="coerce").where(lambda v: v > 0),
+    })
+    df = df.dropna(subset=["pais", "valor_usd", "parceiro_codigo"])
+    df["parceiro_codigo"] = df["parceiro_codigo"].astype(int)
+    # Em caso de linhas repetidas para o mesmo país/origem/ano, fica a de maior valor.
+    df = (
+        df.sort_values("valor_usd", ascending=False)
+        .drop_duplicates(["ano", "pais", "parceiro_codigo"])
+        .reset_index(drop=True)
+    )
+    return df[COLUNAS]
+
+
+def ler_base(arquivo: Path = ARQUIVO_BASE) -> tuple[pd.DataFrame, date | None]:
+    """Base salva e a data em que foi gerada (primeira linha: '# gerado_em: AAAA-MM-DD')."""
+    if not arquivo.exists():
+        return pd.DataFrame(columns=COLUNAS), None
+    with arquivo.open(encoding="utf-8") as f:
+        cabecalho = f.readline()
+    try:
+        gerada = datetime.strptime(cabecalho.split(":", 1)[1].strip(), "%Y-%m-%d").date()
+    except (IndexError, ValueError):
+        gerada = None
+    bruto = pd.read_csv(arquivo, comment="#")
+    return _montar(bruto, {**PARCEIROS_PT}), gerada
+
+
+def salvar_base(df: pd.DataFrame, arquivo: Path = ARQUIVO_BASE) -> Path:
+    """Grava a base no formato de ler_base (códigos, sem nomes)."""
+    codigos = dict(COMTRADE_PAISES)
+    base = pd.DataFrame({
+        "ano": df["ano"], "pais_codigo": df["pais"].map(codigos), "parceiro_codigo": df["parceiro_codigo"],
+        "valor_usd": df["valor_usd"].round(2), "kg": df["kg"].round(1),
+    })
+    arquivo.parent.mkdir(parents=True, exist_ok=True)
+    with arquivo.open("w", encoding="utf-8", newline="") as f:
+        f.write(f"# gerado_em: {date.today():%Y-%m-%d}\n")
+        base[COLUNAS_BASE].to_csv(f, index=False)
+    return arquivo
+
+
 @st.cache_data(ttl=CACHE_TTL_COMTRADE)
 def coletar_comtrade(
     hs: tuple[str, ...] = tuple(SH6_MAQUINAS),
     ano_inicio: int = COMTRADE_ANO_INICIO,
+    usar_base: bool = True,
 ) -> tuple[pd.DataFrame, str, list[str]]:
     """
     Importações de máquinas agrícolas (valor e peso, somando os códigos) de cada país
-    por origem e ano.
+    por origem e ano. Usa a base salva enquanto ela estiver dentro da validade.
     Retorna (dados, modo de acesso, avisos).
     """
+    salva, gerada = ler_base() if usar_base else (pd.DataFrame(columns=COLUNAS), None)
+    if not salva.empty and gerada and (date.today() - gerada).days <= BASE_VALIDADE_DIAS:
+        return salva, f"base salva em {gerada:%d/%m/%Y}", []
+
     chave = _chave_api()
     anos = [str(a) for a in range(ano_inicio, date.today().year)]
     codigos = {codigo: nome for nome, codigo in COMTRADE_PAISES.items()}
@@ -132,26 +196,15 @@ def coletar_comtrade(
             time.sleep(1)  # respeita a frequência da consulta pública
 
     if not linhas:
+        if not salva.empty:  # a fonte não respondeu: fica a base, mesmo vencida
+            return salva, f"base salva em {gerada:%d/%m/%Y}" if gerada else "base salva", avisos
         return pd.DataFrame(columns=COLUNAS), modo, avisos
 
-    nomes = _nomes_parceiros()
-    df = pd.DataFrame(linhas)
-    df = pd.DataFrame({
-        "ano": pd.to_numeric(df["period"], errors="coerce").astype("Int64"),
-        "pais": df["reporterCode"].map(codigos),
-        "parceiro_codigo": df["partnerCode"].astype(int),
-        "parceiro": df["partnerCode"].astype(int).map(lambda c: nomes.get(c, f"Código {c}")),
-        "valor_usd": pd.to_numeric(df["primaryValue"], errors="coerce"),
-        "kg": pd.to_numeric(df["netWgt"], errors="coerce").where(lambda s: s > 0),
+    bruto = pd.DataFrame(linhas).rename(columns={
+        "period": "ano", "reporterCode": "pais_codigo", "partnerCode": "parceiro_codigo",
+        "primaryValue": "valor_usd", "netWgt": "kg",
     })
-    df = df.dropna(subset=["pais", "valor_usd"])
-    # Em caso de linhas repetidas para o mesmo país/origem/ano, fica a de maior valor.
-    df = (
-        df.sort_values("valor_usd", ascending=False)
-        .drop_duplicates(["ano", "pais", "parceiro_codigo"])
-        .reset_index(drop=True)
-    )
-    return df[COLUNAS], modo, avisos
+    return _montar(bruto, _nomes_parceiros()), modo, avisos
 
 
 # ── Análise ───────────────────────────────────────────────────────────────────
